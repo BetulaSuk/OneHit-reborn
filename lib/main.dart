@@ -12,12 +12,14 @@ import 'item/item_store.dart';
 import 'item/storage.dart';
 import 'plugin.dart';
 import 'plugin_host.dart';
+import 'plugins/agents/agents_plugin.dart';
 import 'shell/native.dart';
 import 'shell/shell.dart';
 import 'theme/tokens.dart';
 
 /// Custom plugins go here; each can add tag zones and watch the store.
-final List<OneHitPlugin> plugins = [];
+final _agents = AgentsPlugin();
+final List<OneHitPlugin> plugins = [_agents];
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -31,6 +33,7 @@ Future<void> main() async {
   applyConfig(config.value);
   final store = ItemStore(await storage.loadItems(), onSave: storage.saveItems);
   final hub = PluginHub(store, config, storage.dir, plugins);
+  hub.addListener(_agents.syncSettings);
   var pluginsClosed = false;
   AppLifecycleListener(
     onExitRequested: () async {

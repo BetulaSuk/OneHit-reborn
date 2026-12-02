@@ -1,0 +1,8 @@
+{"type":"session","id":"pi-1","cwd":"C:\\work\\demo"}
+{"type":"session_info","name":"Demo"}
+{"type":"message","message":{"role":"user"}}
+{"type":"message","message":{"role":"toolResult"}}
+{"type":"message","message":{"role":"assistant","stopReason":"toolUse"}}
+{"type":"message","message":{"role":"assistant","stopReason":"stop"}}
+{"type":"message","message":{"role":"assistant","stopReason":"aborted"}}
+{"type":"message","message":{"role":"assistant","stopReason":"error","errorMessage":"provider error"}}

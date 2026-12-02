@@ -72,7 +72,11 @@ class _TimeDialState extends State<TimeDial> {
   void _add(double minutes) =>
       setState(() => _value = (_minutes + minutes).clamp(0, _max).toDouble());
 
-  void _confirm() => widget.onConfirm(Duration(minutes: _minutes), _kind);
+  bool get _canConfirm => _minutes > 0;
+
+  void _confirm() {
+    if (_canConfirm) widget.onConfirm(Duration(minutes: _minutes), _kind);
+  }
 
   static double _angle(Offset local, double size) {
     final v = local - Offset(size / 2, size / 2);
@@ -93,16 +97,18 @@ class _TimeDialState extends State<TimeDial> {
     });
   }
 
-  KeyEventResult _key(FocusNode _, KeyEvent e) {
+  KeyEventResult _key(FocusNode node, KeyEvent e) {
     if (e is! KeyDownEvent && e is! KeyRepeatEvent) {
       return KeyEventResult.ignored;
     }
     final k = e.logicalKey;
     if (k == LogicalKeyboardKey.escape) {
-      widget.onCancel();
+      if (e is KeyDownEvent) widget.onCancel();
+    } else if (!node.hasPrimaryFocus) {
+      return KeyEventResult.ignored;
     } else if (k == LogicalKeyboardKey.enter ||
         k == LogicalKeyboardKey.numpadEnter) {
-      _confirm();
+      if (e is KeyDownEvent) _confirm();
     } else if (k == LogicalKeyboardKey.arrowUp) {
       _add(1);
     } else if (k == LogicalKeyboardKey.arrowDown) {
@@ -168,9 +174,10 @@ class _TimeDialState extends State<TimeDial> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 _Digits(
-                  value: m ~/ 60,
+                  minutes: m,
+                  step: 60,
                   label: strings.hours,
-                  onStep: (s) => _add(60.0 * s),
+                  onStep: _add,
                 ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(
@@ -182,9 +189,10 @@ class _TimeDialState extends State<TimeDial> {
                   child: Text(':', style: _digitStyle),
                 ),
                 _Digits(
-                  value: m % 60,
+                  minutes: m,
+                  step: 1,
                   label: strings.minutes,
-                  onStep: (s) => _add(s.toDouble()),
+                  onStep: _add,
                 ),
               ],
             ),
@@ -210,7 +218,7 @@ class _TimeDialState extends State<TimeDial> {
                 ),
                 const SizedBox(width: OH.unit * 2),
                 FilledButton(
-                  onPressed: m == 0 ? null : _confirm,
+                  onPressed: _canConfirm ? _confirm : null,
                   style: FilledButton.styleFrom(
                     backgroundColor: OH.ink,
                     foregroundColor: OH.ground,
@@ -233,19 +241,19 @@ ButtonStyle get _flat =>
 
 TextStyle get _digitStyle => OH.timeText.copyWith(fontSize: 40);
 
-/// Two digits that scroll (wheel) or drag (up and down) on their own.
+/// An hours or minutes field with keyboard, assistive and pointer controls.
 class _Digits extends StatefulWidget {
   const _Digits({
-    required this.value,
+    required this.minutes,
+    required this.step,
     required this.label,
     required this.onStep,
   });
 
-  final int value;
+  final int minutes;
+  final int step;
   final String label;
-
-  /// +1 is up: dragging or scrolling up.
-  final void Function(int steps) onStep;
+  final ValueChanged<double> onStep;
 
   @override
   State<_Digits> createState() => _DigitsState();
@@ -253,56 +261,87 @@ class _Digits extends StatefulWidget {
 
 class _DigitsState extends State<_Digits> {
   bool _hover = false;
+  bool _focusHighlight = false;
   double _drag = 0;
+
+  String _digits(int minutes) =>
+      (widget.step == 60 ? minutes ~/ 60 : minutes % 60).toString().padLeft(
+        2,
+        '0',
+      );
+
+  void _step(int count) => widget.onStep(count * widget.step.toDouble());
 
   @override
   Widget build(BuildContext context) {
-    return Semantics(
-      label: widget.label,
-      value: '${widget.value}',
-      child: MouseRegion(
-        cursor: SystemMouseCursors.resizeUpDown,
-        onEnter: (_) => setState(() => _hover = true),
-        onExit: (_) => setState(() => _hover = false),
-        child: ScrollSteps(
-          onStep: (d) => widget.onStep(-d),
-          child: GestureDetector(
-            onVerticalDragUpdate: (d) {
-              _drag -= d.delta.dy;
-              while (_drag.abs() >= 14) {
-                widget.onStep(_drag.sign.toInt());
-                _drag -= _drag.sign * 14;
-              }
-            },
-            onVerticalDragEnd: (_) => _drag = 0,
-            child: AnimatedContainer(
-              duration: OH.quick,
-              padding: const EdgeInsets.symmetric(
-                horizontal: OH.unit * 2,
-                vertical: OH.unit,
-              ),
-              decoration: BoxDecoration(
-                color: _hover ? OH.discFill : Colors.transparent,
-                borderRadius: BorderRadius.circular(OH.unit * 3),
-              ),
-              // The unit sits under the digits: the strip reads mm:ss, so
-              // a bare 00:19 here would read as nineteen seconds.
-              child: Column(
-                children: [
-                  Text(
-                    widget.value.toString().padLeft(2, '0'),
-                    style: _digitStyle,
+    final m = widget.minutes;
+    const max = _TimeDialState._max;
+    final value = _digits(m);
+    const radius = BorderRadius.all(Radius.circular(OH.unit * 3));
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.arrowUp): () => _step(1),
+        const SingleActivator(LogicalKeyboardKey.arrowDown): () => _step(-1),
+      },
+      child: FocusableActionDetector(
+        mouseCursor: SystemMouseCursors.resizeUpDown,
+        onShowFocusHighlight: (v) => setState(() => _focusHighlight = v),
+        onShowHoverHighlight: (v) => setState(() => _hover = v),
+        child: Semantics(
+          label: widget.label,
+          value: value,
+          increasedValue: m < max
+              ? _digits((m + widget.step).clamp(0, max))
+              : null,
+          decreasedValue: m > 0
+              ? _digits((m - widget.step).clamp(0, max))
+              : null,
+          onIncrease: m < max ? () => _step(1) : null,
+          onDecrease: m > 0 ? () => _step(-1) : null,
+          child: ExcludeSemantics(
+            child: ScrollSteps(
+              onStep: (d) => _step(-d),
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onVerticalDragStart: (_) => _drag = 0,
+                onVerticalDragUpdate: (d) {
+                  _drag -= d.delta.dy;
+                  final steps = _drag ~/ 14;
+                  if (steps == 0) return;
+                  _drag -= steps * 14;
+                  _step(steps);
+                },
+                onVerticalDragEnd: (_) => _drag = 0,
+                onVerticalDragCancel: () => _drag = 0,
+                child: AnimatedContainer(
+                  duration: OH.quick,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: OH.unit * 2,
+                    vertical: OH.unit,
                   ),
-                  ExcludeSemantics(
-                    child: Text(
-                      widget.label,
-                      style: OH.itemText.copyWith(
-                        fontSize: OH.userSize - 3,
-                        color: OH.inkSoft,
+                  foregroundDecoration: _focusHighlight
+                      ? BoxDecoration(
+                          border: Border.all(color: OH.ink, width: 2),
+                          borderRadius: radius,
+                        )
+                      : null,
+                  decoration: BoxDecoration(
+                    color: _hover ? OH.discFill : Colors.transparent,
+                    borderRadius: radius,
+                  ),
+                  child: Column(
+                    children: [
+                      Text(value, style: _digitStyle),
+                      Text(
+                        widget.label,
+                        style: OH.itemText.copyWith(
+                          fontSize: OH.userSize - 3,
+                          color: OH.inkSoft,
+                        ),
                       ),
-                    ),
+                    ],
                   ),
-                ],
+                ),
               ),
             ),
           ),

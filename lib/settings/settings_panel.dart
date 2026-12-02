@@ -1,18 +1,52 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
 import '../config.dart';
 import '../item/info_item.dart';
 import '../item/info_item_view.dart';
 import '../item/item_store.dart';
+import '../plugin.dart';
+import '../shell/beside.dart';
 import '../shell/keys.dart';
 import '../shell/native.dart';
+import '../shell/regions.dart';
 import '../strings.dart';
 import '../theme/controls.dart';
 import '../theme/tokens.dart';
+import 'plugin_section.dart';
+
+/// The panel's sections, in order; the section menu lists them.
+enum SettingsSection {
+  language,
+  display,
+  shortcuts,
+  text,
+  window,
+  automation,
+  plugins;
+
+  String get title => switch (this) {
+    language => strings.language,
+    display => strings.display,
+    shortcuts => strings.shortcuts,
+    text => strings.text,
+    window => strings.window,
+    automation => strings.automation,
+    plugins => strings.plugins,
+  };
+}
 
 /// Everything the user can change, applied as it changes: the display, the
 /// prefix key and the keys after it, the font, and the minimal window.
+///
+/// The "Settings" header stays put while the sections scroll under it, with
+/// the scroll bar showing whenever there is more to see. Given [beside],
+/// the strip or list it opens from, the panel places itself beside that
+/// (filling the screen-sized stack it is put in) and floats a small section
+/// menu next to itself; see [SettingsLayout].
 class SettingsPanel extends StatefulWidget {
   const SettingsPanel({
     super.key,
@@ -22,9 +56,15 @@ class SettingsPanel extends StatefulWidget {
     required this.prefixFree,
     required this.onRecordPrefix,
     required this.onClose,
+    this.plugins,
+    this.beside,
   });
 
   static double get width => 400 * OH.scale;
+
+  /// The window the panel opens beside, in the coordinates of the stack it
+  /// fills. Null draws the panel alone, sized by its parent.
+  final Rect? beside;
 
   final ConfigStore config;
   final NativeBridge native;
@@ -37,6 +77,9 @@ class SettingsPanel extends StatefulWidget {
   /// go of the keys meanwhile.
   final ValueChanged<bool> onRecordPrefix;
   final VoidCallback onClose;
+
+  /// The registered plugins; their section is left out while null.
+  final PluginManager? plugins;
 
   @override
   State<SettingsPanel> createState() => _SettingsPanelState();
@@ -60,12 +103,26 @@ class _SettingsPanelState extends State<SettingsPanel> {
   final _keys = FocusNode();
   final _search = TextEditingController();
 
+  final _scroll = ScrollController();
+  final Map<SettingsSection, GlobalKey> _titles = {
+    for (final s in SettingsSection.values) s: GlobalKey(debugLabel: s.name),
+  };
+
+  /// The section the menu marks: the last whose title has scrolled up to
+  /// the top quarter of the view.
+  SettingsSection _current = SettingsSection.language;
+
+  /// Set while a menu click scrolls, so the clicked section stays marked
+  /// even when the panel ends before its title reaches the top.
+  bool _jumping = false;
+
   OneHitConfig get _c => widget.config.value;
 
   @override
   void initState() {
     super.initState();
     widget.config.addListener(_changed);
+    _scroll.addListener(_track);
     widget.native.displays().then((d) {
       if (mounted) setState(() => _displays = d);
     });
@@ -80,7 +137,53 @@ class _SettingsPanelState extends State<SettingsPanel> {
     if (_recording == _prefix) widget.onRecordPrefix(false);
     _keys.dispose();
     _search.dispose();
+    _scroll.dispose();
     super.dispose();
+  }
+
+  // Sections -----------------------------------------------------------------
+
+  List<SettingsSection> get _sections => [
+    for (final s in SettingsSection.values)
+      if (s != SettingsSection.plugins ||
+          (widget.plugins?.plugins.isNotEmpty ?? false))
+        s,
+  ];
+
+  /// The scroll offset that brings [section]'s title to the top, less a
+  /// little air; null before it is laid out.
+  double? _offsetOf(SettingsSection section) {
+    final box = _titles[section]!.currentContext?.findRenderObject();
+    if (box == null || !_scroll.hasClients) return null;
+    final reveal = RenderAbstractViewport.of(box).getOffsetToReveal(box, 0);
+    return reveal.offset - OH.unit * 3;
+  }
+
+  void _track() {
+    if (_jumping || !_scroll.hasClients) return;
+    final line = _scroll.offset + _scroll.position.viewportDimension / 4;
+    var current = SettingsSection.language;
+    for (final s in _sections) {
+      final at = _offsetOf(s);
+      if (at != null && at <= line) current = s;
+    }
+    if (current != _current) setState(() => _current = current);
+  }
+
+  Future<void> _jump(SettingsSection section) async {
+    final at = _offsetOf(section);
+    if (at == null) return;
+    final position = _scroll.position;
+    setState(() {
+      _current = section;
+      _jumping = true;
+    });
+    await _scroll.animateTo(
+      at.clamp(position.minScrollExtent, position.maxScrollExtent),
+      duration: OH.settle,
+      curve: Curves.easeOutExpo,
+    );
+    if (mounted) _jumping = false;
   }
 
   void _changed() => setState(() {});
@@ -167,35 +270,58 @@ class _SettingsPanelState extends State<SettingsPanel> {
         ? strings.prefixHow
         : strings.prefixTaken;
 
-    return Focus(
-      focusNode: _keys,
-      onKeyEvent: _onKey,
-      child: Container(
-        width: SettingsPanel.width,
-        decoration: panelDecoration,
+    final header = Padding(
+      padding: const EdgeInsets.fromLTRB(
+        OH.unit * 5,
+        OH.unit * 5,
+        OH.unit * 5,
+        OH.unit * 3,
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Semantics(
+              header: true,
+              child: Text(
+                strings.settings,
+                style: panelTitle.copyWith(fontSize: OH.userSize + 3),
+              ),
+            ),
+          ),
+          RoundIconButton(
+            icon: Icons.close_rounded,
+            label: strings.close,
+            onTap: widget.onClose,
+          ),
+        ],
+      ),
+    );
+
+    final body = RawScrollbar(
+      controller: _scroll,
+      // Shown whenever there is more to see, not only while scrolling: the
+      // panel is taller than most screens.
+      thumbVisibility: true,
+      interactive: true,
+      thickness: OH.unit,
+      radius: const Radius.circular(OH.unit / 2),
+      thumbColor: OH.inkSoft.withValues(alpha: 0.5),
+      padding: const EdgeInsets.fromLTRB(0, 0, OH.unit * 1.5, OH.unit * 4),
+      child: _UnderHeader(
+        controller: _scroll,
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(OH.unit * 5),
+          controller: _scroll,
+          padding: const EdgeInsets.fromLTRB(
+            OH.unit * 5,
+            OH.unit,
+            OH.unit * 5,
+            OH.unit * 5,
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      strings.settings,
-                      style: panelTitle.copyWith(fontSize: OH.userSize + 3),
-                    ),
-                  ),
-                  RoundIconButton(
-                    icon: Icons.close_rounded,
-                    label: strings.close,
-                    onTap: widget.onClose,
-                  ),
-                ],
-              ),
-              const SizedBox(height: OH.unit * 4),
-              PanelSection(strings.language),
+              _title(SettingsSection.language),
               Wrap(
                 spacing: OH.unit * 2,
                 children: [
@@ -210,7 +336,7 @@ class _SettingsPanelState extends State<SettingsPanel> {
                 ],
               ),
               const SizedBox(height: OH.unit * 6),
-              PanelSection(strings.display),
+              _title(SettingsSection.display),
               Wrap(
                 spacing: OH.unit * 2,
                 runSpacing: OH.unit * 2,
@@ -231,7 +357,7 @@ class _SettingsPanelState extends State<SettingsPanel> {
                 ],
               ),
               const SizedBox(height: OH.unit * 6),
-              PanelSection(strings.shortcuts),
+              _title(SettingsSection.shortcuts),
               _Row(
                 label: strings.prefix,
                 child: KeyChip(
@@ -263,7 +389,7 @@ class _SettingsPanelState extends State<SettingsPanel> {
                   ),
                 ),
               const SizedBox(height: OH.unit * 6),
-              PanelSection(strings.text),
+              _title(SettingsSection.text),
               _Row(
                 label: strings.font,
                 child: _FontChip(
@@ -290,9 +416,7 @@ class _SettingsPanelState extends State<SettingsPanel> {
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
                   color: OH.discFill,
-                  borderRadius: BorderRadius.circular(
-                    OH.radius + OH.unit * 2,
-                  ),
+                  borderRadius: BorderRadius.circular(OH.radius + OH.unit * 2),
                 ),
                 child: InfoItemView(
                   item:
@@ -307,7 +431,7 @@ class _SettingsPanelState extends State<SettingsPanel> {
                 ),
               ),
               const SizedBox(height: OH.unit * 6),
-              PanelSection(strings.window),
+              _title(SettingsSection.window),
               _Row(
                 label: strings.onHover,
                 child: PillStepper(
@@ -342,7 +466,7 @@ class _SettingsPanelState extends State<SettingsPanel> {
                 ),
               ),
               const SizedBox(height: OH.unit * 6),
-              PanelSection(strings.automation),
+              _title(SettingsSection.automation),
               Align(
                 alignment: Alignment.centerLeft,
                 child: PillToggle(
@@ -354,12 +478,67 @@ class _SettingsPanelState extends State<SettingsPanel> {
               ),
               const SizedBox(height: OH.unit * 2),
               Text(strings.allowApiHint, style: panelHint),
+              if (widget.plugins case final plugins?)
+                PluginSection(
+                  manager: plugins,
+                  titleKey: _titles[SettingsSection.plugins],
+                ),
             ],
           ),
         ),
       ),
     );
+
+    final panel = Focus(
+      focusNode: _keys,
+      onKeyEvent: _onKey,
+      child: Container(
+        width: SettingsPanel.width,
+        decoration: panelDecoration,
+        // Keeps the scrolling sections inside the rounded corners.
+        clipBehavior: Clip.antiAlias,
+        child: LayoutBuilder(
+          builder: (context, box) => Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              header,
+              if (box.hasBoundedHeight) Flexible(child: body) else body,
+            ],
+          ),
+        ),
+      ),
+    );
+
+    final beside = widget.beside;
+    if (beside == null) return panel;
+    return CustomMultiChildLayout(
+      delegate: SettingsLayout(target: beside),
+      children: [
+        LayoutId(
+          id: SettingsLayout.panel,
+          child: FocusTraversalGroup(
+            child: HitRegion(radius: OH.unit * 5, child: panel),
+          ),
+        ),
+        LayoutId(
+          id: SettingsLayout.menu,
+          child: FocusTraversalGroup(
+            child: HitRegion(
+              radius: OH.unit * 5,
+              child: SectionMenu(
+                sections: [for (final s in _sections) (s.title, s == _current)],
+                onPick: (i) => _jump(_sections[i]),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
   }
+
+  Widget _title(SettingsSection section) =>
+      PanelSection(section.title, key: _titles[section]);
 
   Widget _fontList(OneHitConfig c) {
     final fonts = _fonts;
@@ -453,6 +632,159 @@ class _SettingsPanelState extends State<SettingsPanel> {
       ),
     );
   }
+}
+
+/// Places the settings panel beside [target] (as [BesideDelegate] does) and
+/// its section menu beside the panel, vertically centred on it. The menu
+/// takes the panel's left side when it fits there clear of [target] and the
+/// screen edge, else the right side; with no room on either, the roomier
+/// side, kept on screen.
+class SettingsLayout extends MultiChildLayoutDelegate {
+  SettingsLayout({required this.target});
+
+  final Rect target;
+
+  static const panel = 'panel';
+  static const menu = 'menu';
+
+  @override
+  void performLayout(Size size) {
+    const edge = BesideDelegate.edge;
+    final panelSize = layoutChild(
+      panel,
+      BoxConstraints.loose(
+        Size(size.width, math.max(0, size.height - 2 * edge)),
+      ),
+    );
+    final at = BesideDelegate(target: target)
+        .getPositionForChild(size, panelSize);
+    positionChild(panel, at);
+    if (!hasChild(menu)) return;
+    final menuSize = layoutChild(menu, BoxConstraints.loose(size));
+    positionChild(menu, menuAt(size, at & panelSize, menuSize, target));
+  }
+
+  /// Where the menu goes for a panel at [panel] opened beside [target].
+  static Offset menuAt(Size screen, Rect panel, Size menu, Rect target) {
+    const edge = BesideDelegate.edge;
+    const gap = BesideDelegate.gap;
+    final double y = (panel.center.dy - menu.height / 2).clamp(
+      edge,
+      math.max(edge, screen.height - menu.height - edge),
+    );
+    final left = Offset(panel.left - gap - menu.width, y);
+    final right = Offset(panel.right + gap, y);
+    bool fits(Offset o) {
+      final r = o & menu;
+      return r.left >= edge &&
+          r.right <= screen.width - edge &&
+          !r.overlaps(target.inflate(gap / 2));
+    }
+
+    if (fits(left)) return left;
+    if (fits(right)) return right;
+    final x = panel.left >= screen.width - panel.right ? left.dx : right.dx;
+    final double kept = x.clamp(
+      edge,
+      math.max(edge, screen.width - menu.width - edge),
+    );
+    return Offset(kept, y);
+  }
+
+  @override
+  bool shouldRelayout(SettingsLayout old) => old.target != target;
+}
+
+/// The small floating card that lists the settings' sections. A click,
+/// Enter or Space scrolls the panel to one; the section in view is the ink
+/// pill. Narrator reads it as a named group of buttons, the current one
+/// selected.
+class SectionMenu extends StatelessWidget {
+  const SectionMenu({super.key, required this.sections, required this.onPick});
+
+  /// Each section's title and whether it is the one in view.
+  final List<(String, bool)> sections;
+  final ValueChanged<int> onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      container: true,
+      explicitChildNodes: true,
+      label: strings.sectionMenu,
+      child: Container(
+        decoration: panelDecoration,
+        padding: const EdgeInsets.all(OH.unit * 2),
+        child: IntrinsicWidth(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final (i, (title, on)) in sections.indexed) ...[
+                if (i > 0) const SizedBox(height: OH.unit / 2),
+                Pressable(
+                  onTap: () => onPick(i),
+                  selected: on,
+                  child: AnimatedContainer(
+                    duration: OH.quick,
+                    height: 32 * OH.scale,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: OH.unit * 3,
+                    ),
+                    alignment: Alignment.centerLeft,
+                    decoration: ShapeDecoration(
+                      color: on ? OH.ink : OH.ground,
+                      shape: const StadiumBorder(),
+                    ),
+                    child: Text(
+                      title,
+                      maxLines: 1,
+                      style: panelBody.copyWith(color: on ? OH.ground : OH.ink),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Fades the top edge of the scrolling sections once they have moved, so
+/// a row slides softly under the fixed header instead of being sliced by it.
+class _UnderHeader extends StatelessWidget {
+  const _UnderHeader({required this.controller, required this.child});
+
+  final ScrollController controller;
+  final Widget child;
+
+  static const double _fade = OH.unit * 4;
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: controller,
+    child: child,
+    builder: (context, child) {
+      // The mask stays in the tree either way, so the scroll view under it
+      // is never rebuilt; at rest it is fully opaque.
+      final moved = controller.hasClients && controller.offset > 0;
+      return ShaderMask(
+        blendMode: BlendMode.dstIn,
+        shaderCallback: (bounds) => LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Color(moved ? 0x00000000 : 0xFF000000),
+            const Color(0xFF000000),
+          ],
+          stops: [0, (_fade / bounds.height).clamp(0.0, 1.0)],
+        ).createShader(bounds),
+        child: child,
+      );
+    },
+  );
 }
 
 /// A label on the left, its control on the right.

@@ -46,6 +46,14 @@ class Strings {
   String get countdownEnded => pick('倒计时已结束', 'Countdown ended');
   String countdownEndedFor(String text) =>
       pick('倒计时结束：$text', 'Countdown ended: $text');
+  String get bringToFront => pick('显示到浮窗', 'Show on the strip');
+  String sinkItem(String headline) => pick('下沉：$headline', 'Sink: $headline');
+  String queued(int n) => pick(
+    '还有 $n 条提醒在排队，有提醒离开时依次补上',
+    n == 1
+        ? '1 more alert waiting; it shows when a row leaves'
+        : '$n more alerts waiting; they show as rows leave',
+  );
 
   // First-run tips
   String get tipHover =>
@@ -165,6 +173,7 @@ class Strings {
 
   // Settings
   String get settings => pick('设置', 'Settings');
+  String get sectionMenu => pick('设置分区', 'Settings sections');
   String get language => pick('语言', 'Language');
   String get display => pick('显示器', 'Display');
   String monitor(String n) => pick('显示器 $n', 'Monitor $n');
@@ -196,6 +205,7 @@ class Strings {
   String get detailHeight => pick('展开高度', 'Expanded height');
   String get startWithWindows => pick('开机时启动', 'Start with Windows');
   String get automation => pick('自动化', 'Automation');
+  String get plugins => pick('插件', 'Plugins');
   String get allowApi => pick('允许连接', 'Allow connections');
   String get allowApiHint => pick(
     '开启后，这台电脑上的脚本、AI 助手和其他程序可以读取和修改你的信息。',

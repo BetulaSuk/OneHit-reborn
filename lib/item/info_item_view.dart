@@ -2,7 +2,9 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../plugin.dart';
 import '../strings.dart';
+import '../theme/controls.dart';
 import '../theme/tokens.dart';
 import 'info_item.dart';
 
@@ -18,11 +20,16 @@ class InfoItemView extends StatelessWidget {
     this.lifted = true,
     this.fade = 1,
     this.ring,
+    this.onSink,
   });
 
   final InfoItem item;
   final DateTime now;
   final VoidCallback? onTimeTap;
+
+  /// Makes the disc its own button that sinks the item (alert rows). The
+  /// rest of the row keeps whatever its parent does with a click.
+  final VoidCallback? onSink;
 
   /// The pinned strip casts a shadow; preview rows sit flatter.
   final bool lifted;
@@ -40,11 +47,13 @@ class InfoItemView extends StatelessWidget {
     final time = item.time;
     final state = time?.state(now);
     final ended = state == TimeState.ended;
+    // A plugin item borrows a state's look; a hand-set countdown wins.
+    final tone = time == null ? toneLook(pluginTone(item), fade) : null;
     // The track (or the ended fill) is the pill's own ground. Painting it
     // over a white ground inside the clip leaves the white's antialiased
     // edge showing as a fringe around the pill.
     final ground = switch (state) {
-      null => OH.ground,
+      null => tone?.ground ?? OH.ground,
       TimeState.running => OH.runTrack,
       TimeState.paused => OH.pauseTrack,
       TimeState.ended => Color.lerp(OH.endTrack, OH.endRing, fade)!,
@@ -82,21 +91,23 @@ class InfoItemView extends StatelessWidget {
               Opacity(
                 opacity: fade,
                 child: Padding(
-                  padding: EdgeInsets.only(
-                    left: OH.padStart,
-                    right: OH.padEnd,
-                  ),
+                  padding: EdgeInsets.only(left: OH.padStart, right: OH.padEnd),
                   child: Row(
                     children: [
-                      ItemDisc(item: item),
+                      if (onSink case final sink?)
+                        SinkDisc(item: item, ink: tone?.glyph, onSink: sink)
+                      else
+                        ItemDisc(item: item, ink: tone?.glyph),
                       SizedBox(width: OH.gap),
                       Expanded(
                         child: Text(
-                          item.text.isEmpty ? strings.emptyItem : item.text,
+                          item.text.isEmpty ? strings.emptyItem : oneLine(item),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: ended
                               ? OH.itemText.copyWith(color: endInk(fade))
+                              : tone != null
+                              ? OH.itemText.copyWith(color: tone.ink)
                               : item.text.isEmpty
                               ? OH.itemText.copyWith(color: OH.inkSoft)
                               : OH.itemText,
@@ -123,6 +134,26 @@ class InfoItemView extends StatelessWidget {
   }
 }
 
+/// Whether a plugin owns [item]; its text is a headline, then a body on the
+/// lines after it (see `PluginNotice.body`).
+bool isPluginItem(InfoItem item) => item.extra[PluginExtra.plugin] != null;
+
+/// What a one-line view shows: a plugin item's headline alone, so its body
+/// never trails after it as an ellipsis. Other items keep their own text.
+String oneLine(InfoItem item) =>
+    isPluginItem(item) ? headlineOf(item.text) : item.text;
+
+String headlineOf(String text) {
+  final end = text.indexOf('\n');
+  return end < 0 ? text : text.substring(0, end);
+}
+
+/// A plugin item's body: everything after the headline's line, or ''.
+String bodyOf(String text) {
+  final end = text.indexOf('\n');
+  return end < 0 ? '' : text.substring(end + 1).trim();
+}
+
 /// Marks an item's pill so a drop from another app can find the item under
 /// the pointer.
 class ItemTag {
@@ -133,19 +164,57 @@ class ItemTag {
 /// White on the full red pill; red once the pill has paled toward its track.
 Color endInk(double fade) => Color.lerp(OH.endRing, OH.endInk, fade)!;
 
-/// The item's image, or its glyph on a grey disc.
+/// How a plugin item's pill is coloured: each [PluginTone] borrows an
+/// existing state's look, so hue still only says running, paused or ended
+/// (DESIGN.md, the Borrowed State Rule).
+typedef ToneLook = ({Color ground, Color ink, Color glyph});
+
+/// The look for [tone] at [fade] (Pale-Toward-Track: the ended red pales
+/// toward its track; the amber track stays and only the ink fades, which
+/// the view does with opacity). Null for items without a tone.
+ToneLook? toneLook(PluginTone? tone, [double fade = 1]) => switch (tone) {
+  null => null,
+  // Waiting on the user: the paused track and amber ink, glyph included,
+  // so the whole line reads as one ink on the amber ground.
+  PluginTone.attention => (
+    ground: OH.pauseTrack,
+    ink: OH.pauseInk,
+    glyph: OH.pauseInk,
+  ),
+  // Stopped or failed: the ended pill. The glyph stays ink on its grey disc,
+  // as on an ended countdown.
+  PluginTone.stopped => (
+    ground: Color.lerp(OH.endTrack, OH.endRing, fade)!,
+    ink: endInk(fade),
+    glyph: OH.ink,
+  ),
+  // Finished, nothing wrong: an untimed item.
+  PluginTone.done => (ground: OH.ground, ink: OH.ink, glyph: OH.ink),
+};
+
+/// The item's image, or its glyph on a grey disc. A plugin's picture for
+/// the item's icon (an agent's logo) stands in for the glyph: drawn as a
+/// silhouette in the glyph's ink at the glyph's size, so it carries no
+/// colour of its own (DESIGN.md, the Borrowed State Rule). The glyph comes
+/// back if the picture fails to load.
 class ItemDisc extends StatelessWidget {
-  const ItemDisc({super.key, required this.item, this.size});
+  const ItemDisc({super.key, required this.item, this.size, this.ink});
 
   final InfoItem item;
 
   /// Defaults to [OH.disc].
   final double? size;
 
+  /// The glyph's colour; defaults to [OH.ink].
+  final Color? ink;
+
   @override
   Widget build(BuildContext context) {
     final size = this.size ?? OH.disc;
     final image = item.image;
+    final ink = this.ink ?? OH.ink;
+    final glyph = Icon(item.glyph, size: size * 0.56, color: ink);
+    final mark = image == null ? pluginImages[item.icon] : null;
     return Container(
       width: size,
       height: size,
@@ -161,15 +230,136 @@ class ItemDisc extends StatelessWidget {
               ),
       ),
       alignment: Alignment.center,
-      child: image == null
-          ? Icon(item.glyph, size: size * 0.56, color: OH.ink)
-          : null,
+      child: image != null
+          ? null
+          : mark == null
+          ? glyph
+          : Image(
+              image: mark,
+              // The marks keep a thin margin in their square, so at the
+              // glyph's box they sit at a glyph's optical size.
+              width: size * 0.56,
+              height: size * 0.56,
+              fit: BoxFit.contain,
+              color: ink,
+              colorBlendMode: BlendMode.srcIn,
+              filterQuality: FilterQuality.medium,
+              excludeFromSemantics: true,
+              errorBuilder: (_, _, _) => glyph,
+            ),
     );
   }
 }
 
-/// Pointer ids that went down on a time cell. Row gestures skip these so a
-/// quick double click on the time does not also open the list.
+/// An alert row's disc as a button of its own: a click, Enter or Space on
+/// it, or Narrator's activate, sinks the item. Hovered, pressed or focused
+/// by keyboard, the disc turns ink and its mark gives way to the sink arrow
+/// (the side editor's sink glyph), so it reads apart from the row around
+/// it, whose click brings the item to the front.
+class SinkDisc extends StatefulWidget {
+  const SinkDisc({
+    super.key,
+    required this.item,
+    required this.onSink,
+    this.ink,
+  });
+
+  final InfoItem item;
+  final VoidCallback onSink;
+  final Color? ink;
+
+  @override
+  State<SinkDisc> createState() => _SinkDiscState();
+}
+
+class _SinkDiscState extends State<SinkDisc> {
+  bool _hover = false;
+  bool _focus = false;
+  bool _down = false;
+
+  void _set(VoidCallback change) {
+    if (mounted) setState(change);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final size = OH.disc;
+    final on = _hover || _focus || _down;
+    return FocusRing(
+      circle: true,
+      onActivate: widget.onSink,
+      cursor: SystemMouseCursors.click,
+      onHighlight: (v) => _set(() => _focus = v),
+      child: Semantics(
+        container: true,
+        button: true,
+        excludeSemantics: true,
+        label: strings.sinkItem(oneLine(widget.item)),
+        onTap: widget.onSink,
+        child: Tooltip(
+          message: strings.sink,
+          excludeFromSemantics: true,
+          waitDuration: const Duration(milliseconds: 600),
+          child: Listener(
+            // The row reads clicks from raw pointer events; this keeps a
+            // click on the disc from also bringing the item forward.
+            onPointerDown: (e) {
+              timeCellPointers
+                ..clear()
+                ..add(e.pointer);
+              _set(() => _down = true);
+            },
+            onPointerUp: (_) => _set(() => _down = false),
+            onPointerCancel: (_) => _set(() => _down = false),
+            child: MouseRegion(
+              onEnter: (_) => _set(() => _hover = true),
+              onExit: (_) => _set(() => _hover = false),
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: widget.onSink,
+                child: AnimatedScale(
+                  scale: _down ? 0.88 : 1,
+                  duration: OH.quick,
+                  curve: Curves.easeOutExpo,
+                  child: SizedBox.square(
+                    dimension: size,
+                    child: Stack(
+                      children: [
+                        ItemDisc(item: widget.item, ink: widget.ink),
+                        AnimatedOpacity(
+                          opacity: on ? 1 : 0,
+                          duration: OH.quick,
+                          curve: Curves.easeOutExpo,
+                          child: DecoratedBox(
+                            decoration: const BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: OH.ink,
+                            ),
+                            child: Center(
+                              child: Icon(
+                                Icons.south_rounded,
+                                size: size * 0.56,
+                                color: OH.ground,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Pointer ids that went down on a time cell or a sink disc. Row gestures
+/// skip these, so a click there does only its own thing (and a quick double
+/// click on the time does not also open the list).
 final Set<int> timeCellPointers = {};
 
 /// Remaining time; click to pause or resume. The pause/play glyph appears

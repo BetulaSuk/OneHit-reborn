@@ -14,6 +14,8 @@ import '../item/item_store.dart';
 import '../shell/regions.dart';
 import '../shell/scroll_steps.dart';
 import '../shell/shell_actions.dart';
+import '../strings.dart';
+import '../theme/controls.dart';
 import '../theme/tokens.dart';
 
 /// The always-on-top strip. At rest it shows the pinned item (plus any
@@ -53,6 +55,30 @@ class MiniWindow extends StatefulWidget {
     const edge = OH.unit * 2;
     if (block <= OH.stripHeight) return anchorY;
     return math.max(edge, math.min(anchorY, screenHeight - block - edge));
+  }
+
+  /// Most alert rows shown at once. The rest wait, in order, behind a
+  /// [QueueMark], and step in as rows leave.
+  static const maxAlertRows = 6;
+
+  /// How many of [count] alerts show as rows, and whether they stack below
+  /// the strip, given the room [above] and [below] it. They go above when
+  /// they fit there, else below; when neither side holds them, on the
+  /// roomier side with as many rows as fit, the rest counted in the mark.
+  static ({int shown, bool below}) alertPlan(
+    int count,
+    double above,
+    double below,
+  ) {
+    final want = math.min(count, maxAlertRows);
+    double need(int rows) =>
+        rows * OH.rowPitch + (rows < count ? QueueMark.slot : 0);
+    if (need(want) <= above) return (shown: want, below: false);
+    if (need(want) <= below) return (shown: want, below: true);
+    final roomier = below > above;
+    final space = roomier ? below : above;
+    final fit = ((space - QueueMark.slot) / OH.rowPitch).floor();
+    return (shown: fit.clamp(0, want), below: roomier);
   }
 
   @override
@@ -179,6 +205,14 @@ class MiniWindowState extends State<MiniWindow>
   // Hover ----------------------------------------------------------------
 
   bool get _busy => _editing != null || _moving || widget.frozen;
+
+  /// The pointer came into the block. Only the strip opens the preview:
+  /// opening it from an alert row would swap that row for a preview row
+  /// under the pointer. Back over rows still fading out keeps them.
+  void _enterBlock() {
+    _leave?.cancel();
+    if (_expanded) _enter();
+  }
 
   void _enter() {
     _leave?.cancel();
@@ -343,10 +377,7 @@ class MiniWindowState extends State<MiniWindow>
     );
     if (!strip) return gestures;
     // Runs before the outer listener sees the same press.
-    return Listener(
-      onPointerDown: (_) => _downOnStrip = true,
-      child: gestures,
-    );
+    return Listener(onPointerDown: (_) => _downOnStrip = true, child: gestures);
   }
 
   // Layout ---------------------------------------------------------------
@@ -360,7 +391,13 @@ class MiniWindowState extends State<MiniWindow>
     if (_editing != null) return InlineEditor.height;
     final pinned = _store.pinned;
     if (!expanded && pinned != null && pinned.detail) {
-      return OH.stripHeight + widget.config.detailHeight * OH.scale;
+      return OH.stripHeight +
+          DetailCard.extraFor(
+            pinned,
+            widget.config.detailHeight,
+            MediaQuery.sizeOf(context).height,
+            MediaQuery.textScalerOf(context),
+          );
     }
     return OH.stripHeight;
   }
@@ -401,10 +438,22 @@ class MiniWindowState extends State<MiniWindow>
 
   @override
   Widget build(BuildContext context) {
+    // The store keeps every alert; only the first six are drawn, so the
+    // shell's announcements and the API still see the ones that wait.
     final alerts = _editing == null ? _store.alerts : const <InfoItem>[];
-    // Ended reminders stack above the strip, or below it at the top edge.
-    final alertsBelow = alerts.length > _room.$1;
-    final alertRows = alerts.length * OH.rowPitch;
+    final block = _stripBlock;
+    final stripTop = _top;
+    final plan = MiniWindow.alertPlan(
+      alerts.length,
+      stripTop,
+      MediaQuery.sizeOf(context).height - stripTop - block,
+    );
+    final shown = alerts.sublist(0, plan.shown);
+    final queued = alerts.length - shown.length;
+    // Alert rows stack above the strip, or below it near the top edge.
+    final alertsBelow = plan.below;
+    final alertRows =
+        shown.length * OH.rowPitch + (queued > 0 ? QueueMark.slot : 0);
     final (up, down) = _reach;
     final double above = _expanded
         ? up * OH.rowPitch
@@ -412,13 +461,12 @@ class MiniWindowState extends State<MiniWindow>
     final double below = _expanded
         ? down * OH.rowPitch
         : (alertsBelow ? alertRows : 0);
-    final block = _stripBlock;
 
     return Stack(
       children: [
         Positioned(
           left: widget.anchor.dx,
-          top: _top - above,
+          top: stripTop - above,
           width: OH.stripWidth,
           height: above + block + below,
           child: HitRegion(
@@ -434,13 +482,19 @@ class MiniWindowState extends State<MiniWindow>
                 onStep: _onScroll,
                 child: MouseRegion(
                   hitTestBehavior: HitTestBehavior.opaque,
-                  onEnter: (_) => _enter(),
+                  onEnter: (_) => _enterBlock(),
                   onExit: (_) => _exit(),
                   child: Stack(
                     clipBehavior: Clip.none,
                     children: _expanded
                         ? [_previewRows(above, up, down)]
-                        : _restRows(alerts, above, alertsBelow, block),
+                        : _restRows(
+                            shown,
+                            queued,
+                            above,
+                            alertsBelow,
+                            block,
+                          ),
                   ),
                 ),
               ),
@@ -453,6 +507,7 @@ class MiniWindowState extends State<MiniWindow>
 
   List<Widget> _restRows(
     List<InfoItem> alerts,
+    int queued,
     double stripTop,
     bool alertsBelow,
     double block,
@@ -487,6 +542,7 @@ class MiniWindowState extends State<MiniWindow>
                 item: pinned,
                 now: store.now,
                 height: widget.config.detailHeight,
+                screenHeight: MediaQuery.sizeOf(context).height,
                 onTimeTap: () => store.toggleTime(pinned),
                 ring: _ringFor(pinned),
               )
@@ -499,26 +555,73 @@ class MiniWindowState extends State<MiniWindow>
       );
     }
 
+    // The mark sits past the last row, at the stack's far end.
+    final lead = !alertsBelow && queued > 0 ? QueueMark.slot : 0.0;
     return [
       for (var k = 0; k < alerts.length; k++)
         Positioned(
           left: 0,
           top: alertsBelow
               ? stripTop + block + OH.rowGap + k * OH.rowPitch
-              : k * OH.rowPitch,
-          child: _gestures(
-            item: alerts[k],
-            strip: false,
-            onTap: () => store.pin(alerts[k]),
-            child: InfoItemView(
-              item: alerts[k],
-              now: store.now,
-              ring: _ringFor(alerts[k]),
-            ),
-          ),
+              : lead + k * OH.rowPitch,
+          child: _alertRow(alerts[k]),
+        ),
+      if (queued > 0)
+        Positioned(
+          // On the disc column.
+          left: OH.padStart,
+          top: alertsBelow
+              ? stripTop + block + alerts.length * OH.rowPitch + OH.rowGap
+              : 0,
+          child: QueueMark(count: queued),
         ),
       Positioned(left: 0, top: stripTop, child: strip),
+      // Hovering the strip opens the preview; hovering an alert row or a
+      // detail card's text below the strip does not, so neither is swapped
+      // for a preview row under the pointer.
+      Positioned(
+        left: 0,
+        top: stripTop,
+        width: OH.stripWidth,
+        height: OH.stripHeight,
+        child: MouseRegion(
+          opaque: false,
+          hitTestBehavior: HitTestBehavior.translucent,
+          onEnter: (_) => _enter(),
+        ),
+      ),
     ];
+  }
+
+  /// An ended reminder or a plugin alert beside the strip. A click, Enter or
+  /// Space, or Narrator's activate brings its item to the front; one with
+  /// the detail tag then grows into its card. Its disc is a second button,
+  /// the next Tab stop after the row, that sinks the item.
+  Widget _alertRow(InfoItem item) {
+    void bringForward() => _store.pin(item);
+    void sink() => _store.setSunk(item, true);
+    return FocusRing(
+      onActivate: bringForward,
+      cursor: SystemMouseCursors.click,
+      child: Semantics(
+        container: true,
+        button: true,
+        hint: strings.bringToFront,
+        onTap: bringForward,
+        child: _gestures(
+          item: item,
+          strip: false,
+          onTap: bringForward,
+          child: InfoItemView(
+            item: item,
+            now: _store.now,
+            lifted: false,
+            ring: _ringFor(item),
+            onSink: sink,
+          ),
+        ),
+      ),
+    );
   }
 
   Widget _previewRows(double stripTop, int up, int down) {

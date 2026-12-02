@@ -97,6 +97,7 @@ Future<void> main() async {
         storage: storage,
         native: native,
         zones: [...builtInZones(), for (final p in plugins) ...p.zones],
+        plugins: hub,
         anchor: anchor,
       ),
     ),

@@ -99,10 +99,10 @@ class NativeBridge {
 
   /// Registers the prefix (MOD_* [flags] and a virtual key); null clears
   /// it. False when another app owns the combination.
-  Future<bool> setPrefix(int? flags, int? vk) async =>
+  Future<bool> setPrefix(int? flags, int? vk, List<int> commandKeys) async =>
       await _call<bool>(
         'setPrefix',
-        flags == null ? null : {'mods': flags, 'vk': vk},
+        flags == null ? null : {'mods': flags, 'vk': vk, 'keys': commandKeys},
       ) ??
       true;
 

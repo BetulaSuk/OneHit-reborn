@@ -81,8 +81,9 @@ icons behind `^`).
 ### Shortcuts
 
 Press the prefix, `Ctrl+Alt+O` by default, then one key within 3 seconds. A
-panel beside the strip lists the keys while it waits. The key after the
-prefix is taken by OneHit, so it never types into the app that has focus.
+panel beside the strip lists the keys while it waits. Release the modifiers
+and press a listed key to run its command. Other keys and modified shortcuts
+pass through to the app that has focus.
 
 | Key | Action |
 | --- | --- |

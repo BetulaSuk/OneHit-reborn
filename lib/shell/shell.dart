@@ -166,7 +166,12 @@ class _OneHitShellState extends State<OneHitShell> implements ShellActions {
     final c = _config = widget.config.value;
     applyConfig(c);
     if (c.language != old.language) _updateTray();
-    if (c.prefix != old.prefix) _registerPrefix();
+    if (c.prefix != old.prefix ||
+        Command.values.any(
+          (command) => c.keyFor(command) != old.keyFor(command),
+        )) {
+      _registerPrefix();
+    }
     if (c.display != old.display) _moveTo(c.display);
     setState(() {});
   }
@@ -214,8 +219,7 @@ class _OneHitShellState extends State<OneHitShell> implements ShellActions {
       ListWindow.width,
       math.min(ListWindow.heightFor(_store.all.length), work.height / 2),
     );
-    final want =
-        _at - Offset(ListWindow.pad, ListWindow.header + OH.unit);
+    final want = _at - Offset(ListWindow.pad, ListWindow.header + OH.unit);
     return _keepOn(want, size) & size;
   }
 
@@ -424,9 +428,13 @@ class _OneHitShellState extends State<OneHitShell> implements ShellActions {
 
   Future<void> _registerPrefix() async {
     final chord = Chord.parse(_config.prefix);
+    if (_prefix) setState(() => _prefix = false);
     final free = _recordingPrefix || chord == null
-        ? await widget.native.setPrefix(null, null)
-        : await widget.native.setPrefix(chord.flags, chord.virtualKey);
+        ? await widget.native.setPrefix(null, null, const [])
+        : await widget.native.setPrefix(chord.flags, chord.virtualKey, [
+            for (final command in Command.values)
+              if (virtualKeyOf(_config.keyFor(command)) case final int vk) vk,
+          ]);
     if (mounted && !_recordingPrefix) setState(() => _prefixFree = free);
   }
 

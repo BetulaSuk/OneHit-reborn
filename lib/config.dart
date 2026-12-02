@@ -42,6 +42,7 @@ class OneHitConfig {
     this.fontSize = 15,
     this.language = '',
     this.apiEnabled = false,
+    this.plugins = const {},
   });
 
   /// Rows shown around the strip while hovering. 2 means at most five
@@ -70,6 +71,8 @@ class OneHitConfig {
   /// Serves the local API (see `docs/api.md`). Off until the user asks: most
   /// people have no use for an open port.
   final bool apiEnabled;
+
+  final Map<String, Map<String, Object?>> plugins;
 
   String keyFor(Command c) => keys[c] ?? c.defaultKey;
 
@@ -101,6 +104,7 @@ class OneHitConfig {
     double? fontSize,
     String? language,
     bool? apiEnabled,
+    Map<String, Map<String, Object?>>? plugins,
   }) => OneHitConfig(
     previewRadius: previewRadius ?? this.previewRadius,
     detailHeight: detailHeight ?? this.detailHeight,
@@ -111,6 +115,7 @@ class OneHitConfig {
     fontSize: fontSize ?? this.fontSize,
     language: language ?? this.language,
     apiEnabled: apiEnabled ?? this.apiEnabled,
+    plugins: plugins ?? this.plugins,
   );
 
   Map<String, Object?> toJson() => {
@@ -123,6 +128,7 @@ class OneHitConfig {
     'fontSize': fontSize,
     'language': language,
     'apiEnabled': apiEnabled,
+    'plugins': plugins,
   };
 
   factory OneHitConfig.fromJson(Map<String, Object?> json) {
@@ -143,6 +149,16 @@ class OneHitConfig {
         if (k is String && isKeyName(k) && k != c.defaultKey) keys[c] = k;
       }
     }
+    final plugins = <String, Map<String, Object?>>{};
+    for (final entry in pick<Map>('plugins', const {}).entries) {
+      final section = entry.value;
+      if (entry.key is String && section is Map) {
+        plugins[entry.key as String] = {
+          for (final field in section.entries)
+            if (field.key is String) field.key as String: field.value,
+        };
+      }
+    }
     return OneHitConfig(
       previewRadius: pick('previewRadius', d.previewRadius).clamp(0, 6),
       detailHeight: pick('detailHeight', d.detailHeight).clamp(60.0, 600.0),
@@ -157,6 +173,7 @@ class OneHitConfig {
         _ => '',
       },
       apiEnabled: pick('apiEnabled', d.apiEnabled),
+      plugins: plugins,
     );
   }
 

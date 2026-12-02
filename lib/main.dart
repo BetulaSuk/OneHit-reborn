@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
@@ -10,6 +11,7 @@ import 'config.dart';
 import 'item/item_store.dart';
 import 'item/storage.dart';
 import 'plugin.dart';
+import 'plugin_host.dart';
 import 'shell/native.dart';
 import 'shell/shell.dart';
 import 'theme/tokens.dart';
@@ -28,9 +30,18 @@ Future<void> main() async {
   );
   applyConfig(config.value);
   final store = ItemStore(await storage.loadItems(), onSave: storage.saveItems);
-  for (final p in plugins) {
-    p.attach(store);
-  }
+  final hub = PluginHub(store, config, storage.dir, plugins);
+  var pluginsClosed = false;
+  AppLifecycleListener(
+    onExitRequested: () async {
+      if (!pluginsClosed) {
+        pluginsClosed = true;
+        hub.dispose();
+        await storage.flush(store);
+      }
+      return AppExitResponse.exit;
+    },
+  );
 
   final api = ApiServer(store, storage.apiInfo);
   void syncApi() => api.setEnabled(config.value.apiEnabled);

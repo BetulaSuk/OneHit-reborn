@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../plugin.dart';
 import 'info_item.dart';
 
 /// Ordered item list plus the once-a-second clock that drives countdowns.
@@ -37,15 +38,16 @@ class ItemStore extends ChangeNotifier {
     return null;
   }
 
-  /// Ended reminders that are not on screen and need to announce themselves.
+  /// Ended reminders and plugin alerts outside the strip.
   List<InfoItem> get alerts {
     final top = pinned;
     return [
       for (final i in _items)
         if (!i.sunk &&
             i != top &&
-            i.time?.kind == TimeKind.reminder &&
-            i.time!.state(now) == TimeState.ended)
+            (isPluginAlert(i) ||
+                (i.time?.kind == TimeKind.reminder &&
+                    i.time!.state(now) == TimeState.ended)))
           i,
     ];
   }
@@ -89,11 +91,40 @@ class ItemStore extends ChangeNotifier {
   }
 
   /// A new item after the others, leaving the strip as it is.
-  InfoItem add(String text) {
-    final item = InfoItem(id: _newId(), text: text);
+  InfoItem add(
+    String text, {
+    String icon = 'notes',
+    Map<String, Object?>? extra,
+  }) {
+    final item = InfoItem(id: _newId(), text: text, icon: icon, extra: extra);
     _items.add(item);
     _changed();
     return item;
+  }
+
+  /// Applies the plugin's content and metadata as one saved change.
+  void updatePluginItem(
+    InfoItem item,
+    String text,
+    String icon,
+    Map<String, Object?> extra, {
+    required bool sunk,
+  }) {
+    if (item.text == text &&
+        item.icon == icon &&
+        item.image == null &&
+        item.sunk == sunk &&
+        mapEquals(item.extra, extra)) {
+      return;
+    }
+    item.text = text;
+    item.icon = icon;
+    item.image = null;
+    item.sunk = sunk;
+    item.extra
+      ..clear()
+      ..addAll(extra);
+    _changed();
   }
 
   /// The clock can repeat within a burst of API calls, so a taken id moves on.

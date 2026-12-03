@@ -8,7 +8,7 @@ import 'dart:convert';
 import 'dart:io';
 
 /// Keep in step with `version` in the app's pubspec.yaml.
-const _version = '1.1.0';
+const _version = '1.2.0';
 
 /// Clients of this revision send their version with every request and no
 /// handshake; `initialize` selects the older revisions.

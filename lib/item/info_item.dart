@@ -135,6 +135,16 @@ const Map<String, IconData> itemIcons = {
   'star': Icons.star_rounded,
 };
 
+/// Glyphs plugins add for their own items (see `OneHitPlugin.icons`),
+/// filled by the plugin host. Kept apart from [itemIcons] so the editor
+/// palette does not offer them.
+final Map<String, IconData> pluginIcons = {};
+
+/// Pictures plugins add for their own items (see `OneHitPlugin.images`),
+/// by icon name, filled by the plugin host. An item without its own
+/// [InfoItem.image] whose [InfoItem.icon] is here draws this picture.
+final Map<String, ImageProvider> pluginImages = {};
+
 /// The single component model: information and tasks are the same thing.
 /// Default structure is core text + icon + tags.
 class InfoItem {
@@ -169,7 +179,8 @@ class InfoItem {
   /// Plugin-owned data, saved with the item untouched.
   final Map<String, Object?> extra;
 
-  IconData get glyph => itemIcons[icon] ?? Icons.notes_rounded;
+  IconData get glyph =>
+      itemIcons[icon] ?? pluginIcons[icon] ?? Icons.notes_rounded;
 
   Map<String, Object?> toJson(DateTime now) => {
     'id': id,

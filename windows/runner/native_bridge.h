@@ -22,8 +22,7 @@
 //    files, URLs and text, so an image file or link can become an icon.
 //  - setTray, trayClick / trayMenu (to Dart): the notification-area icon.
 //  - setPrefix, endPrefix, prefix / prefixKey / prefixEnd (to Dart): the
-//    global prefix key. After it, the next key press anywhere is taken
-//    from the foreground app and reported instead.
+//    global prefix key. Only configured unmodified command keys are taken.
 //  - displays, placeOn: monitors, and covering one's work area.
 //  - fonts, autostart, setAutostart.
 class NativeBridge {
@@ -71,6 +70,7 @@ class NativeBridge {
   std::vector<std::pair<std::string, std::wstring>> tray_items_;
 
   UINT prefix_vk_ = 0;
+  std::vector<DWORD> command_keys_;
   HHOOK hook_ = nullptr;
   // The prefix's own key, still held when the hook starts.
   bool prefix_held_ = false;

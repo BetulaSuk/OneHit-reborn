@@ -12,6 +12,7 @@ import '../config.dart';
 import '../item/icon_image.dart';
 import '../item/info_item.dart';
 import '../item/info_item_view.dart';
+import '../item/item_cards.dart';
 import '../item/item_store.dart';
 import '../item/storage.dart';
 import '../list_window/list_window.dart';
@@ -44,6 +45,7 @@ class OneHitShell extends StatefulWidget {
     required this.native,
     required this.zones,
     required this.anchor,
+    this.plugins,
   });
 
   final ItemStore store;
@@ -54,6 +56,9 @@ class OneHitShell extends StatefulWidget {
 
   /// Strip position in window-local logical px.
   final Offset anchor;
+
+  /// The registered plugins, for their section in Settings.
+  final PluginManager? plugins;
 
   @override
   State<OneHitShell> createState() => _OneHitShellState();
@@ -166,7 +171,12 @@ class _OneHitShellState extends State<OneHitShell> implements ShellActions {
     final c = _config = widget.config.value;
     applyConfig(c);
     if (c.language != old.language) _updateTray();
-    if (c.prefix != old.prefix) _registerPrefix();
+    if (c.prefix != old.prefix ||
+        Command.values.any(
+          (command) => c.keyFor(command) != old.keyFor(command),
+        )) {
+      _registerPrefix();
+    }
     if (c.display != old.display) _moveTo(c.display);
     setState(() {});
   }
@@ -201,7 +211,13 @@ class _OneHitShellState extends State<OneHitShell> implements ShellActions {
   Rect get _stripRect {
     final pinned = _store.pinned;
     final height = pinned != null && pinned.detail
-        ? OH.stripHeight + _config.detailHeight * OH.scale
+        ? OH.stripHeight +
+              DetailCard.extraFor(
+                pinned,
+                _config.detailHeight,
+                _work.height,
+                MediaQuery.textScalerOf(context),
+              )
         : OH.stripHeight;
     final top = MiniWindow.topFor(_at.dy, height, _work.height);
     return Offset(_at.dx, top) & Size(OH.stripWidth, height);
@@ -214,8 +230,7 @@ class _OneHitShellState extends State<OneHitShell> implements ShellActions {
       ListWindow.width,
       math.min(ListWindow.heightFor(_store.all.length), work.height / 2),
     );
-    final want =
-        _at - Offset(ListWindow.pad, ListWindow.header + OH.unit);
+    final want = _at - Offset(ListWindow.pad, ListWindow.header + OH.unit);
     return _keepOn(want, size) & size;
   }
 
@@ -424,9 +439,13 @@ class _OneHitShellState extends State<OneHitShell> implements ShellActions {
 
   Future<void> _registerPrefix() async {
     final chord = Chord.parse(_config.prefix);
+    if (_prefix) setState(() => _prefix = false);
     final free = _recordingPrefix || chord == null
-        ? await widget.native.setPrefix(null, null)
-        : await widget.native.setPrefix(chord.flags, chord.virtualKey);
+        ? await widget.native.setPrefix(null, null, const [])
+        : await widget.native.setPrefix(chord.flags, chord.virtualKey, [
+            for (final command in Command.values)
+              if (virtualKeyOf(_config.keyFor(command)) case final int vk) vk,
+          ]);
     if (mounted && !_recordingPrefix) setState(() => _prefixFree = free);
   }
 
@@ -657,28 +676,32 @@ class _OneHitShellState extends State<OneHitShell> implements ShellActions {
                   ),
                 ),
               ),
-            if (panel != null)
+            // Settings places itself and its section menu beside the window.
+            if (panel == _Panel.settings)
+              Positioned.fill(
+                child: SettingsPanel(
+                  config: widget.config,
+                  native: widget.native,
+                  store: _store,
+                  prefixFree: _prefixFree,
+                  onRecordPrefix: _recordPrefix,
+                  onClose: _closePanel,
+                  plugins: widget.plugins,
+                  beside: _windowRect,
+                ),
+              ),
+            if (panel == _Panel.about)
               Positioned.fill(
                 child: CustomSingleChildLayout(
                   delegate: BesideDelegate(target: _windowRect),
                   child: HitRegion(
                     radius: OH.unit * 5,
-                    child: switch (panel) {
-                      _Panel.settings => SettingsPanel(
-                        config: widget.config,
-                        native: widget.native,
-                        store: _store,
-                        prefixFree: _prefixFree,
-                        onRecordPrefix: _recordPrefix,
-                        onClose: _closePanel,
-                      ),
-                      _Panel.about => AboutPanel(
-                        dataDir: widget.storage.dir.path,
-                        prefix: Chord.parse(_config.prefix)!.label,
-                        settingsKey: keyLabel(_config.keyFor(Command.settings)),
-                        onClose: _closePanel,
-                      ),
-                    },
+                    child: AboutPanel(
+                      dataDir: widget.storage.dir.path,
+                      prefix: Chord.parse(_config.prefix)!.label,
+                      settingsKey: keyLabel(_config.keyFor(Command.settings)),
+                      onClose: _closePanel,
+                    ),
                   ),
                 ),
               ),

@@ -1,11 +1,12 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-10-31T00:00:00Z",
+  "generatedAt": "2026-12-02T06:16:41Z",
   "title": "Design System: OneHit",
   "extensions": {
     "colorMeta": {
       "ground": { "role": "neutral", "displayName": "Pill White", "canonical": "oklch(100% 0 0)", "tonalRamp": ["#0b0b0b", "#252525", "#424242", "#616161", "#828282", "#a5a5a5", "#c9c9c9", "#eeeeee"] },
       "ink": { "role": "neutral", "displayName": "Near-Black Ink", "canonical": "oklch(17.9% 0.006 285.8)", "tonalRamp": ["#0b0b0e", "#252528", "#414245", "#616165", "#828286", "#a4a4a9", "#c8c9cd", "#eeeef2"] },
+      "ink-soft": { "role": "neutral", "displayName": "Soft Ink", "canonical": "oklch(44.6% 0.013 285.8)", "tonalRamp": ["#0b0b0e", "#252528", "#414245", "#616165", "#828286", "#a4a4a9", "#c8c9cd", "#eeeef2"] },
       "disc-fill": { "role": "neutral", "displayName": "Disc Grey", "canonical": "oklch(95.6% 0.004 286.3)", "tonalRamp": ["#0b0b0d", "#252527", "#424244", "#616163", "#828285", "#a5a5a7", "#c9c9cc", "#eeeef1"] },
       "run-track": { "role": "primary", "displayName": "Lime Track", "canonical": "oklch(96.5% 0.044 124)", "tonalRamp": ["#090d03", "#222817", "#3e4531", "#5c654d", "#7d876b", "#a0aa8f", "#c4cdb5", "#eaf2dd"] },
       "run-lap": { "role": "primary", "displayName": "Ring Lime", "canonical": "oklch(84.9% 0.207 128.8)", "tonalRamp": ["#050f00", "#192c00", "#2f4c00", "#496f00", "#639400", "#81ba18", "#a8dd62", "#d1ff98"] },
@@ -25,7 +26,7 @@
       "body": { "displayName": "Item Text", "purpose": "The single-line item text, ellipsis-truncated; also the add-slot label. Held at 400 because Microsoft YaHei UI has no semibold." }
     },
     "shadows": [
-      { "name": "lift", "value": "0 8px 24px rgba(0,0,0,0.12), 0 1px 3px rgba(0,0,0,0.08)", "purpose": "The pinned strip only; preview rows, alerts and add slots are flat." },
+      { "name": "lift", "value": "0 8px 24px rgba(0,0,0,0.12), 0 1px 3px rgba(0,0,0,0.08)", "purpose": "The pinned strip and detached panels use Lift. Preview rows, alerts and add slots are flat." },
       { "name": "lap-cap", "value": "Flutter Canvas.drawShadow elevation 2, color #00000033", "purpose": "Soft shadow at the round cap of the first-hour lap." },
       { "name": "overflow-cap", "value": "Flutter Canvas.drawShadow elevation 3, color #00000055", "purpose": "Stronger cap shadow where the overflow lap passes over the first lap." }
     ],
@@ -34,7 +35,7 @@
       { "name": "settle", "value": "320ms", "purpose": "Scroll settling, pin glide to the strip, pause/play glyph morph, return before shrink." },
       { "name": "ease-settle", "value": "Curves.easeOutExpo (approx. cubic-bezier(0.16, 1, 0.3, 1))", "purpose": "Scroll, pin glide and glyph morph." },
       { "name": "leave-grace", "value": "140ms", "purpose": "Delay after the pointer leaves before the preview collapses." },
-      { "name": "preview-fade", "value": "opacity = 1 - 0.375 × rowDistance (about 0.25 at the edge)", "purpose": "Distance fade of preview rows; laps lerp toward their track by the same factor." },
+      { "name": "preview-fade", "value": "opacity = 1 - min(0.375, 0.75 ÷ rowsOnSide) × rowDistance within the preview (about 0.25 at the outer row)", "purpose": "Distance fade of preview rows; laps lerp toward their track by the same factor." },
       { "name": "ring-close", "value": "not designed", "purpose": "Open: the motion when a countdown reaches zero. Today the strip switches to the red pill instantly." }
     ],
     "breakpoints": []
@@ -89,10 +90,26 @@
       "css": ".ds-icon-disc { width: 36px; height: 36px; border-radius: 50%; background: #f0f0f3; display: inline-grid; place-items: center; overflow: hidden; }"
     },
     {
+      "name": "Sink Disc (hovered)",
+      "kind": "button",
+      "refersTo": "sink-disc",
+      "description": "An alert row's disc is its own button that sinks the item. Hovered, pressed or keyboard-focused it fills ink and shows the sink arrow in white; pressed it scales to 88%. Tooltip \"Sink\"; Narrator reads \"Sink: \" plus the headline. The next Tab stop after its row.",
+      "html": "<span class=\"ds-sink-disc\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"#ffffff\"><path d=\"M19.65 12.35a1 1 0 0 0-1.41 0L13 17.59V4a1 1 0 0 0-2 0v13.59l-5.24-5.24a1 1 0 1 0-1.41 1.41l6.94 6.95a1 1 0 0 0 1.42 0l6.94-6.95a1 1 0 0 0 0-1.41z\"/></svg></span>",
+      "css": ".ds-sink-disc { width: 36px; height: 36px; border-radius: 50%; background: #111114; display: inline-grid; place-items: center; transition: background 180ms cubic-bezier(0.16, 1, 0.3, 1); }"
+    },
+    {
+      "name": "Queue Mark",
+      "kind": "badge",
+      "refersTo": "queue-mark",
+      "description": "\"+N\" past the last of at most six alert rows: N more alerts wait and step in as rows leave. Flat, colourless, 24px high, at least 36px wide on the disc column.",
+      "html": "<span class=\"ds-queue-mark\">+2</span>",
+      "css": ".ds-queue-mark { display: inline-grid; place-items: center; height: 24px; min-width: 36px; padding: 0 8px; box-sizing: border-box; border-radius: 12px; background: rgba(255,255,255,0.94); color: #55555e; font: 700 13px/1 'Segoe UI Variable Display', 'Segoe UI', 'Microsoft YaHei UI', sans-serif; font-variant-numeric: tabular-nums; }"
+    },
+    {
       "name": "Add Slot",
       "kind": "button",
       "refersTo": "add-slot",
-      "description": "Strip-sized mint pill at both list ends, the only outlined shape. Its click action is not designed yet.",
+      "description": "Strip-sized mint pill at both list ends, the only outlined pill. Clicking it creates an item and opens the editor.",
       "html": "<button class=\"ds-add\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"#157a32\"><path d=\"M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z\"/></svg>新建信息</button>",
       "css": ".ds-add { width: 320px; height: 52px; border-radius: 26px; background: #e7f8ea; border: 1.5px solid #157a32; color: #157a32; display: flex; align-items: center; justify-content: center; gap: 4px; font-family: 'Segoe UI Variable Display', 'Segoe UI', 'Microsoft YaHei UI', sans-serif; font-size: 15px; font-weight: 400; line-height: 1.2; cursor: pointer; } .ds-add:focus-visible { outline: 2px solid #157a32; outline-offset: 2px; }"
     }
@@ -109,11 +126,13 @@
     ],
     "rules": [
       { "name": "The State-Only Colour Rule", "body": "Hue appears only to say running, paused or ended (plus the green add affordance). An untimed item is white and near-black, with no accent at all.", "section": "colors" },
+      { "name": "The Borrowed State Rule", "body": "A plugin item (one whose extra carries a tone) borrows an existing state's look and never brings its own hue. attention (waiting on the user) is the paused look: amber track ground, amber ink for text and glyph. stopped (stopped or failed) is the ended look: solid end-ring red, white ink, the glyph left ink on its grey disc; faded, it pales toward the red track like an ended row. done is an untimed item: white ground, near-black ink. The look has no lap, since nothing is counting. A hand-set countdown on the same item wins. Expanded, the detail card stays Pill White and the tone stays on the strip at its top, as the collapsed item carries it. A plugin's mark (an agent's logo) is drawn in the glyph's place as a silhouette in the glyph's ink, never in its brand colour.", "section": "colors" },
       { "name": "The Three-Step State Rule", "body": "Every state has a track, a lap and an overflow lap in one hue. A new state must bring all three, never a single swatch.", "section": "colors" },
       { "name": "The Pale-Toward-Track Rule", "body": "A preview row fades by lerping its lap colours toward that state's own track and fading its ink. It never desaturates to grey and never lowers the ground's opacity below 94%. The pinned strip is always the most saturated row.", "section": "colors" },
       { "name": "The One-Weight-Per-Line Rule", "body": "Item text stays at 400. Microsoft YaHei UI has no semibold, so any heavier weight renders CJK bold next to lighter Latin. The contract called for 15px semibold; the build settled on 400 for this reason, and the build is canonical.", "section": "typography" },
       { "name": "The Still Digits Rule", "body": "Any countdown or clock figure uses tabular figures.", "section": "typography" },
-      { "name": "The One Lift Rule", "body": "Only the pinned strip casts a shadow. Preview rows, alerts and add slots are flat.", "section": "elevation" }
+      { "name": "The One Lift Rule", "body": "Among the pills, only the pinned strip casts a shadow. Preview rows, alerts and add slots are flat. Detached panels (side editor, settings, about, the shortcut hint) carry the same Lift, because they float beside the strip rather than in its stack.", "section": "elevation" },
+      { "name": "The Six Alerts Rule", "body": "At most six alert rows show at once, in list order; the rest wait behind a flat \"+N\" Soft Ink pill at the stack's far end, on the disc column, and step in as rows leave. The store keeps every alert; only the view holds them back. An alert row's disc is its own button that sinks the item: hovered, pressed or focused it turns ink and its mark gives way to the sink arrow, so it reads apart from the row, whose click brings the item forward.", "section": "layout" }
     ],
     "dos": [
       "Do keep every length a multiple of the 4px unit, and every surface a full pill or circle.",

@@ -47,6 +47,7 @@ class FocusRing extends StatefulWidget {
     this.circle = false,
     this.focusNode,
     this.cursor = MouseCursor.defer,
+    this.onHighlight,
   });
 
   final VoidCallback? onActivate;
@@ -54,6 +55,10 @@ class FocusRing extends StatefulWidget {
   final bool circle;
   final FocusNode? focusNode;
   final MouseCursor cursor;
+
+  /// Told when the ring shows or hides, so the child can show its hover
+  /// look to the keyboard too.
+  final ValueChanged<bool>? onHighlight;
 
   @override
   State<FocusRing> createState() => _FocusRingState();
@@ -71,7 +76,10 @@ class _FocusRingState extends State<FocusRing> {
       enabled: activate != null,
       focusNode: widget.focusNode,
       mouseCursor: widget.cursor,
-      onShowFocusHighlight: (v) => setState(() => _ring = v),
+      onShowFocusHighlight: (v) {
+        setState(() => _ring = v);
+        widget.onHighlight?.call(v);
+      },
       actions: {
         ActivateIntent: CallbackAction<ActivateIntent>(
           onInvoke: (_) {

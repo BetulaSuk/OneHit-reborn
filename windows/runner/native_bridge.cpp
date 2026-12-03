@@ -7,6 +7,7 @@
 #include <shellscalingapi.h>
 #include <windowsx.h>
 
+#include <algorithm>
 #include <cmath>
 #include <string>
 
@@ -243,24 +244,6 @@ void SetAutostart(bool on) {
                   static_cast<DWORD>((command.size() + 1) * sizeof(wchar_t)));
 }
 
-bool IsModifier(DWORD vk) {
-  switch (vk) {
-    case VK_SHIFT:
-    case VK_LSHIFT:
-    case VK_RSHIFT:
-    case VK_CONTROL:
-    case VK_LCONTROL:
-    case VK_RCONTROL:
-    case VK_MENU:
-    case VK_LMENU:
-    case VK_RMENU:
-    case VK_LWIN:
-    case VK_RWIN:
-      return true;
-  }
-  return false;
-}
-
 }  // namespace
 
 NativeBridge* NativeBridge::hooked_ = nullptr;
@@ -426,8 +409,10 @@ std::optional<LRESULT> NativeBridge::HandleMessage(UINT message, WPARAM wparam,
       return 0;
     case WM_TIMER:
       if (wparam != kPrefixTimer) break;
-      if (!taken_) channel_->InvokeMethod("prefixEnd", nullptr);
-      EndPrefix();
+      if (!taken_) {
+        channel_->InvokeMethod("prefixEnd", nullptr);
+        EndPrefix();
+      }
       return 0;
     case kEndPrefixMessage:
       EndPrefix();
@@ -566,16 +551,25 @@ void NativeBridge::ShowTrayMenu(int x, int y) {
   }
 }
 
-// args: mods (MOD_* flags) and vk; null only clears the current prefix.
+// args: mods (MOD_* flags), vk and configured command keys; null clears it.
 // False when another app already owns the combination.
 bool NativeBridge::SetPrefix(const flutter::EncodableMap* args) {
   EndPrefix();
   UnregisterHotKey(window_, kPrefixHotkey);
   prefix_vk_ = 0;
+  command_keys_.clear();
   if (!args) return true;
   const auto* mods = Field(*args, "mods");
   const auto* vk = Field(*args, "vk");
-  if (!mods || !vk) return false;
+  const auto* keys = Field(*args, "keys");
+  if (!mods || !vk || !keys) return false;
+  const auto* list = std::get_if<flutter::EncodableList>(keys);
+  if (!list) return false;
+  for (const auto& key : *list) {
+    if (const auto* code = std::get_if<int32_t>(&key)) {
+      command_keys_.push_back(static_cast<DWORD>(*code));
+    }
+  }
   prefix_vk_ = static_cast<UINT>(Number(*vk));
   return RegisterHotKey(window_, kPrefixHotkey,
                         static_cast<UINT>(Number(*mods)) | MOD_NOREPEAT,
@@ -583,10 +577,12 @@ bool NativeBridge::SetPrefix(const flutter::EncodableMap* args) {
 }
 
 void NativeBridge::StartPrefix() {
+  if (taken_) return;
   EndPrefix();
-  hooked_ = this;
   hook_ = SetWindowsHookExW(WH_KEYBOARD_LL, KeyboardProc,
                             GetModuleHandleW(nullptr), 0);
+  if (!hook_) return;
+  hooked_ = this;
   prefix_held_ = (GetAsyncKeyState(prefix_vk_) & 0x8000) != 0;
   SetTimer(window_, kPrefixTimer, kPrefixWait, nullptr);
   channel_->InvokeMethod("prefix", nullptr);
@@ -601,16 +597,16 @@ void NativeBridge::EndPrefix() {
   prefix_held_ = false;
 }
 
-// While the prefix waits: modifiers pass (so the prefix's own can be
-// released), and the first other key press is reported to Dart and
-// swallowed along with its release.
+// A bound, unmodified key starts a command. Its repeats and release stay
+// with OneHit so the foreground app receives no partial key press.
 LRESULT CALLBACK NativeBridge::KeyboardProc(int code, WPARAM wparam,
                                             LPARAM lparam) {
   NativeBridge* self = hooked_;
   if (code != HC_ACTION || !self) {
     return CallNextHookEx(nullptr, code, wparam, lparam);
   }
-  DWORD vk = reinterpret_cast<KBDLLHOOKSTRUCT*>(lparam)->vkCode;
+  const auto& key = *reinterpret_cast<const KBDLLHOOKSTRUCT*>(lparam);
+  const DWORD vk = key.vkCode;
   bool down = wparam == WM_KEYDOWN || wparam == WM_SYSKEYDOWN;
   if (self->taken_) {
     if (vk != self->taken_) {
@@ -624,12 +620,17 @@ LRESULT CALLBACK NativeBridge::KeyboardProc(int code, WPARAM wparam,
     if (!down) self->prefix_held_ = false;
     return CallNextHookEx(nullptr, code, wparam, lparam);
   }
-  if (!down || IsModifier(vk)) {
+  const auto pressed = [](int code) {
+    return (GetAsyncKeyState(code) & 0x8000) != 0;
+  };
+  const auto& commands = self->command_keys_;
+  if (!down || std::find(commands.begin(), commands.end(), vk) == commands.end() ||
+      (key.flags & LLKHF_ALTDOWN) || pressed(VK_CONTROL) || pressed(VK_SHIFT) ||
+      pressed(VK_MENU) || pressed(VK_LWIN) || pressed(VK_RWIN) || pressed(vk)) {
     return CallNextHookEx(nullptr, code, wparam, lparam);
   }
   self->taken_ = vk;
-  // Now only its release is awaited; give up on that after a while.
-  SetTimer(self->window_, kPrefixTimer, 1000, nullptr);
+  KillTimer(self->window_, kPrefixTimer);
   self->channel_->InvokeMethod(
       "prefixKey",
       std::make_unique<flutter::EncodableValue>(static_cast<int>(vk)));

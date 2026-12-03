@@ -1,0 +1,3 @@
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Earlier note"},{"type":"text","text":"## **Ready** to check the\n[sample](https://example.test)\n```sh\nfake command\n```"},{"type":"thinking","thinking":"Do not show"}]}}
+{"type":"assistant","isSidechain":true,"message":{"role":"assistant","content":[{"type":"text","text":"Sidechain only"}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","name":"ExampleTool"}]}}

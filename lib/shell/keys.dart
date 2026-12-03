@@ -37,6 +37,8 @@ final Map<int, String> _names = {
   for (final e in _codes.entries) e.value: e.key,
 };
 
+int? virtualKeyOf(String name) => _codes[name];
+
 bool isKeyName(String name) => _codes.containsKey(name);
 
 /// The name of a virtual-key code, or null for keys OneHit does not bind.

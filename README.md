@@ -43,6 +43,7 @@ Everything in [`docs/top-idea.md`](docs/top-idea.md) is built.
 | Strip | Click the add slot | Creates an item and opens it for editing |
 | Strip | Drag | Moves the window; the position is saved |
 | Strip | Double click | Opens the list (at most half the screen high) |
+| Alert row | Click / click its icon | Brings its item to the strip / sinks it. Hovering an alert row does not open the preview |
 | List | Middle click | Scrolls back to the top |
 | List | Double click the header | Shrinks back to the strip (so does Esc or the corner button) |
 | List | Double click or right click an item | Opens the side editor beside its row: text, icon palette, tags, delete. It follows the row and closes for good once the row scrolls out of view |
@@ -55,7 +56,9 @@ Everything in [`docs/top-idea.md`](docs/top-idea.md) is built.
 | Window | Paste an image (Ctrl+V) | Replaces the selected item's icon |
 
 Timers run only while their item is pinned; Reminders always run; sunk items
-pause. An ended Reminder that is not pinned stays above the strip.
+pause. An ended Reminder that is not pinned stays above the strip as an alert
+row, as do plugin alerts. At most six alert rows show; the rest wait behind a
+"+N" mark and step in as rows leave.
 
 <p align="center">
   <img src="docs/assets/en/drag.png" width="537" alt="Dragging an item shows the tag zones">
@@ -81,8 +84,9 @@ icons behind `^`).
 ### Shortcuts
 
 Press the prefix, `Ctrl+Alt+O` by default, then one key within 3 seconds. A
-panel beside the strip lists the keys while it waits. The key after the
-prefix is taken by OneHit, so it never types into the app that has focus.
+panel beside the strip lists the keys while it waits. Release the modifiers
+and press a listed key to run its command. Other keys and modified shortcuts
+pass through to the app that has focus.
 
 | Key | Action |
 | --- | --- |
@@ -105,7 +109,8 @@ record a different one there.
   controls in the side editor, dial and settings; Enter or Space activates
   them. A focus ring shows only while you use the keyboard. Enter on a list
   row opens its side editor with the text ready to type; Esc closes it and
-  puts focus back on the row.
+  puts focus back on the row. On an alert row, Enter or Space brings its
+  item to the strip; the next Tab stop is the row's icon, which sinks it.
 - **Narrator:** items read as their text and the time left, and Narrator
   announces a countdown that ends.
 - **Touch and pen:** tap the strip to open the preview and drag it to
@@ -122,7 +127,9 @@ record a different one there.
 <img src="docs/assets/en/settings.png" width="441" align="right" alt="The settings panel">
 
 Open them from the tray menu or with the prefix then `S`. Changes apply at
-once and are saved.
+once and are saved. A section menu floats beside the panel (on its left, or
+its right when there is no room) and jumps to a section; the "Settings"
+header stays put while the sections scroll under it, beside a scroll bar.
 
 - **Language:** 中文 or English. Until you pick one, OneHit follows the
   Windows display language.
@@ -137,6 +144,8 @@ once and are saved.
   expanded height, and start with Windows.
 - **Automation:** let scripts and AI agents on this computer connect (off by
   default).
+- **Plugins:** turn each plugin on or off and choose what it watches (all off
+  by default). See [Coding agents](#coding-agents).
 
 <br clear="right">
 
@@ -149,6 +158,8 @@ Saved under `%APPDATA%\dev.onehit\onehit\`:
 - `config.json`: what the settings panel writes. Editing it by hand works
   too; restart OneHit afterwards.
 - `api.json`: the local API's port and token, while the API is on.
+- `plugins\<id>\`: files a plugin keeps to itself, such as the T3 Code
+  connection of the coding agents plugin.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
@@ -161,6 +172,7 @@ Saved under `%APPDATA%\dev.onehit\onehit\`:
 | `fontSize` | `15` | Item text size (12–20); the time is a third larger |
 | `language` | `""` | `"zh"` or `"en"`; empty follows the Windows display language |
 | `apiEnabled` | `false` | Serve the local API for scripts and AI agents |
+| `plugins` | `{}` | Per plugin id: `enabled` and its switches, e.g. `{"agents": {"enabled": true, "remind.done": false}}` |
 
 Key names are `a`–`z`, `0`–`9`, `f1`–`f12`, `space`, `enter`, `tab`,
 `backspace`, `insert`, `delete`, `home`, `end`, `pageup`, `pagedown`, `left`,
@@ -182,13 +194,52 @@ claude mcp add onehit -- "C:\path\to\OneHit\onehit-mcp.exe"
 New items wait behind the others rather than taking over the strip. See
 [`docs/api.md`](docs/api.md) for the tools, routes and design.
 
+### Coding agents
+
+If you run coding agents, OneHit can watch their sessions and tell you when
+one needs you. Turn it on under Settings → Plugins → Agents. It reads:
+
+- **Claude Code** sessions on this computer,
+- **pi** sessions changed in the last 12 hours,
+- **herdr** panes, which also covers Codex, Gemini, OpenCode and the other
+  agents herdr recognises (if herdr runs as administrator, start its server
+  with `--allow-unelevated-clients`),
+- **T3 Code** threads (off until you turn it on; the first time, your default
+  browser opens T3's page to approve read-only access. If T3's web app asks
+  you to sign in first, a pairing token from `t3 auth pairing create` works.
+  Access lasts 30 days; to sign in again, turn T3 Code off and back on).
+
+Each source's note in Settings says what is wrong when it cannot read, for
+T3 Code whether it could not be reached, refused access, or replied in a way
+OneHit does not understand.
+
+A session shows up as an item only while it needs you, and goes away once it
+is working again or closed:
+
+| The session | The item |
+| --- | --- |
+| Waits for your answer or approval | Amber, like a paused countdown |
+| Stopped, or failed | Red, like an ended countdown |
+| Finished its turn | Plain |
+
+Each item carries the agent's logo (Claude, pi, herdr, T3 Code or Codex) and
+arrives expanded: its card shows the session's title and the agent's last
+message to you, and follows the session's state and message as they change.
+A herdr pane running Claude Code or pi shows as one item, that session's own.
+New ones stand beside the strip like an ended reminder, and Narrator reads
+them out. Choose which of the four to be reminded about under the plugin's
+switches. Sink an item to quiet it, or delete it, until that session's state
+changes. OneHit only reads: it never answers, focuses or stops an agent. See
+[`docs/plugins.md`](docs/plugins.md) for what each source reads and how
+states are worked out.
+
 ### Plugins
 
 A plugin implements `OneHitPlugin` (`lib/plugin.dart`) and is added to the
-`plugins` list in `lib/main.dart`. It can contribute `TagZone`s, which appear
-next to the built-in tags during a drag and get the store and the dropped
-item in `onDrop`. It can also watch the `ItemStore` in `attach`. A plugin
-keeps its own per-item data in `InfoItem.extra`, which is saved with the item.
+`plugins` list in `lib/main.dart`. It can add tag zones, switches in its own
+Settings section, and items of its own: it hands `PluginHost.show` the full
+set it wants shown, and OneHit adds, updates and removes them, keeping the
+user's deletions and sinks. See [`docs/plugins.md`](docs/plugins.md).
 
 ## Build from source
 
@@ -219,7 +270,9 @@ lib/
   main.dart                     startup: load data, place the window on the chosen display, plugins
   config.dart                   config.json options, shortcut actions, ConfigStore
   strings.dart                  every piece of UI text, in Chinese and English
-  plugin.dart                   OneHitPlugin, TagZone, built-in tags
+  plugin.dart                   the plugin contract: OneHitPlugin, PluginHost, notices, tones; TagZone, built-in tags
+  plugin_host.dart              PluginHub: turns plugins on and off, reconciles their items
+  plugins/agents/               the coding agents plugin: sources, parsers, monitor, T3 Code MCP + OAuth
   api/item_api.dart             the local API's routes and validation
   api/api_server.dart           its HTTP server: loopback, token, who may call
   theme/tokens.dart             design tokens: geometry, state colours, type, motion
@@ -239,6 +292,7 @@ lib/
     keys.dart                   key names, virtual-key codes, prefix chords
     prefix_hint.dart            the key list shown after the prefix
   settings/settings_panel.dart  the settings panel
+  settings/plugin_section.dart  the Plugins section, drawn from each plugin's switches
   settings/about_panel.dart     the about panel and app mark
   mini_window/mini_window.dart  the strip: hover preview, scroll, pin, inline edit
   list_window/list_window.dart  the list and its side-editor layer
@@ -248,7 +302,8 @@ lib/
 mcp/bin/onehit_mcp.dart         the MCP server: a stdio bridge to the local API (its own package)
 windows/runner/native_bridge.*  click region, OLE drop target, tray icon, prefix hotkey and keyboard hook,
                                 display placement and DPI, font list, start with Windows
-test/                           countdown rules, JSON, store, config, key bindings, zone layout, editor keys, API, MCP
+test/                           countdown rules, JSON, store, config, key bindings, zone layout, editor keys, API, MCP,
+                                plugin host and UI, agent parsers and monitor
 docs/assets/                    the icon and the README screenshots (en/, zh/)
 ```
 
@@ -256,7 +311,8 @@ docs/assets/                    the icon and the README screenshots (en/, zh/)
 
 - [`docs/top-idea.md`](docs/top-idea.md): the original product concept (Chinese).
 - [`docs/api.md`](docs/api.md): the local API and MCP server: setup, reference, and design decisions.
-- [`PRODUCT.md`](PRODUCT.md): users, purpose, constraints, open questions, principles.
+- [`docs/plugins.md`](docs/plugins.md): writing a plugin, and how the coding agents plugin reads each agent.
+- [`PRODUCT.md`](PRODUCT.md): users, purpose, constraints, principles.
 - [`DESIGN.md`](DESIGN.md): the design system ("The Unrolled Ring"): colours, type,
   layout, components, and rules. Its machine-readable sidecar is
   [`.impeccable/design.json`](.impeccable/design.json).

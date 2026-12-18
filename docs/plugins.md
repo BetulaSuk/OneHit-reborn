@@ -52,10 +52,9 @@ do not. The host writes the owner, key, tone, alert flag and signature to
 
 ## Agents
 
-Turn on **Settings → Plugins → Agents** to watch Claude Code, pi, herdr and
-T3 Code.
-Choose which sources to watch and whether to remind on waiting, stopped, error
-or done. All are on by default except T3 Code. None of these sources prompts,
+Turn on **Settings → Plugins → Agents** to watch Claude Code, pi, herdr, Orca
+and T3 Code. Choose which sources to watch and whether to remind on waiting,
+stopped, error or done. Orca and T3 Code are off by default. None of these sources prompts,
 answers, focuses or terminates an agent.
 
 | Source | What OneHit reads | How it classifies sessions |
@@ -63,6 +62,7 @@ answers, focuses or terminates an agent.
 | Claude Code (2 s) | `%USERPROFILE%\.claude\sessions\*.json`. The PID and its Windows creation time must match. | `busy` → working; `idle` → idle; `waiting` → waiting, with the reported reason. A file left behind by a dead or reused PID → stopped. A file that goes away produces no reminder. |
 | pi (5 s) | `%USERPROFILE%\.pi\agent\sessions\**\*.jsonl` modified within 12 hours. Reads the session header and the last 64 KiB. Sidecars are ignored. | Last assistant `stop` → idle. `toolUse`, user or tool-result activity → working for five minutes, then stopped with the idle time. `aborted` → stopped; `error` → error with its message. |
 | herdr (5 s) | `herdr agent list`. The server recognizes Codex, Gemini, OpenCode and other agents. | `idle` → idle; `working` → working; `blocked` → waiting; `done` → done; `unknown` stays unknown. |
+| Orca (5 s) | `orca worktree ps --limit 1000 --environment local --json` against the running local Orca runtime. | Uses the main agent’s state, not the combined workspace or child state. Unknown states stay quiet. |
 | T3 Code (5 s) | Local MCP, using the running server's `userdata/server-runtime.json` under `T3CODE_HOME` or `%USERPROFILE%\.t3`. | See below. Subagents, archived and snoozed threads are skipped. |
 
 | T3 thread state | What OneHit sees |
@@ -79,15 +79,20 @@ session by session ID or transcript path. OneHit resolves relative paths
 against the pane's working directory and normalizes Windows separators and
 case. Without a usable reference, it matches only if exactly one session of
 the same agent kind and working directory was active in the last five minutes.
-The native card keeps its title, reply and logo. Claude and pi sessions whose
-titles match one live T3 thread still merge into that thread. When sources
-disagree, waiting wins over error, stopped, done, working and idle, in that
-order. That preserves Claude approvals that T3 cannot see.
+The native card keeps its title, reply and logo unless a host owns the session.
+
+**Hosted sessions.** Only the main Orca or T3 conversation controls its card.
+Child rows and matching local copies (including linked herdr panes and pi
+descendants) do not contribute reminders or reply text. Matching uses IDs,
+titles and working directories when available. An unnamed native session of
+the same agent in the same folder can be mistaken for a hosted one. Unlinked
+sessions may still appear separately. Independent main conversations keep
+their own IDs even when their titles match.
 
 **Done means we saw the work.** A session OneHit first sees idle stays quiet.
 If observed work finishes in idle (even after a wait), OneHit remembers the
-completion until the session changes state or disappears. herdr's explicit
-`done` and T3's unsettled completion count even on the first poll. A new
+completion until the session changes state or disappears. Explicit `done` from
+herdr and Orca, and T3’s unsettled completion, count even on the first poll. A new
 state or pending question can raise a card again; an updated reply alone
 refreshes it quietly.
 
@@ -104,12 +109,22 @@ text, at most 400 characters, without code fences, tool calls or thinking.
 | Claude Code | `name` from the session JSON, and the last assistant text block from `.claude/projects/<encoded cwd>/<sessionId>.jsonl`. |
 | pi | `session_info.name` and the last assistant text block from the JSONL tail. |
 | herdr | Agent name (or pane title if unnamed); no reply on its own. A matched Claude Code or pi session supplies its title and reply. |
-| T3 Code | Thread title from `t3_thread_list`; latest visible assistant message in the newest 20 message items returned by `t3_thread_read`. If history is unavailable, the title still shows. A matched file session can provide the reply when T3 has none. |
+| Orca | Session title (or workspace name) and the last reply excerpt Orca returns. |
+| T3 Code | Thread title from `t3_thread_list`; latest visible assistant message in the newest 20 message items returned by `t3_thread_read`. If history is unavailable, the title still shows. |
 
 Claude Code and pi compare the last 64 KiB of each transcript (plus pi's
 session header) before reusing cached excerpts. An older reply may be
 unavailable on the first poll. T3 reads messages when a thread enters a
 reminder state or its listed revision or pending questions change.
+
+### Connect Orca
+
+Open Orca, then turn on **Settings → Plugins → Agents → Orca**. OneHit uses
+the Orca CLI (`orca.exe` on Windows) and does not start Orca or use remote
+pairing credentials. Orca may list completed sessions in sleeping workspaces.
+OneHit checks up to 1,000 workspaces per poll. A cancelled main turn counts
+as stopped and a failed one as an error. If a child finishes while the main
+conversation is still working, OneHit stays quiet.
 
 ### Connect T3 Code
 
@@ -148,8 +163,8 @@ all sources without changing the individual switch settings.
 - **pi's file is not a presence signal.** Five minutes without a new entry can
   mean a long tool call rather than a stopped process. A title outside the
   tail is only available if OneHit read it before it moved out of the tail.
-- **T3 approvals are not pending questions.** Claude Code or herdr may see an
-  approval that T3's tool does not. If the read scope is refused by the
+- **T3 approvals are not pending questions.** An approval visible only in
+  Claude Code or herdr won't trigger a reminder for a matched T3 conversation. If the read scope is refused by the
   pending-request tool, OneHit leaves T3 waiting detection off rather than
   widening the scope.
 - **Tokens are local files.** Programs running as you may be able to read

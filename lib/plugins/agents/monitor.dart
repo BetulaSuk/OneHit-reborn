@@ -13,10 +13,11 @@ abstract interface class AgentSource {
 }
 
 class SourcePoll {
-  const SourcePoll(this.sessions, {this.issue});
+  const SourcePoll(this.sessions, {this.issue, this.children = const []});
   const SourcePoll.unavailable(SourceIssue reason)
     : this(const [], issue: reason);
   final List<AgentSession> sessions;
+  final List<AgentSession> children;
   final SourceIssue? issue;
 }
 
@@ -163,37 +164,71 @@ class AgentMonitor {
 
   void _update() {
     final sessions = [for (final s in _sources) ...?_results[s.id]?.sessions];
-    final threads = <String, AgentSession>{};
-    final ambiguous = <String>{};
-    for (final session in sessions) {
-      if (session.source == 't3' &&
-          session.title.isNotEmpty &&
-          session.state != AgentState.stopped &&
-          session.state != AgentState.error) {
-        if (threads.containsKey(session.title)) ambiguous.add(session.title);
-        threads[session.title] = session;
-      }
-    }
+    final hosts = [
+      for (final id in ['orca', 't3']) ...?_results[id]?.sessions,
+      for (final id in ['orca', 't3']) ...?_results[id]?.children,
+    ];
     final natives = sessions
         .where((s) => s.source == 'claude' || s.source == 'pi')
         .toList();
     final now = DateTime.now();
-    AgentSession? threadFor(AgentSession session) =>
-        (session.source == 'claude' || session.source == 'pi') &&
-            !ambiguous.contains(session.title)
-        ? threads[session.title]
-        : null;
+    // Don't announce a native copy before its host's initial poll finishes.
+    final pending = [
+      'orca',
+      't3',
+    ].any((id) => _runs.containsKey(id) && !_results.containsKey(id));
+    bool hosted(AgentSession local) {
+      final kind = _agentKind(local.ref?.agent ?? local.agent);
+      final cwd = _path(local.cwd);
+      return hosts.any((host) {
+        final sameKind = _agentKind(host.agent) == kind;
+        if (sameKind &&
+            host.id.isNotEmpty &&
+            (host.id == local.id || host.id == local.ref?.value)) {
+          return true;
+        }
+        final root = _path(host.cwd);
+        if (root != null && cwd != null && root != cwd) return false;
+        if (local.title.isNotEmpty && local.title == host.title) {
+          return sameKind || host.source == 't3';
+        }
+        // Orca uses a different ID and often leaves pi's session unnamed.
+        return local.source != 'herdr' &&
+            sameKind &&
+            root != null &&
+            root == cwd &&
+            local.title.isEmpty;
+      });
+    }
+
+    final hidden = natives.where(hosted).toSet();
+    final byPath = {for (final s in natives) ?_path(s.transcriptPath ?? ''): s};
+    bool hiddenNative(AgentSession session) {
+      final seen = <AgentSession>{};
+      AgentSession? current = session;
+      while (current != null && seen.add(current)) {
+        if (hidden.contains(current)) return true;
+        current = byPath[_path(current.parentPath)];
+      }
+      return false;
+    }
+
     final groups = <Object, (AgentSession, AgentSession, String)>{};
     for (final session in sessions) {
       final native = session.source == 'herdr'
           ? _nativeFor(session, natives, now)
           : null;
-      final thread = threadFor(native ?? session);
-      final representative = thread ?? native ?? session;
+      if (session.source != 'orca' && session.source != 't3') {
+        if (pending ||
+            hiddenNative(native ?? session) ||
+            (session.source == 'herdr' && hosted(session))) {
+          continue;
+        }
+      }
+      final representative = native ?? session;
       final key = representative.ref ?? representative.key;
       final previous = groups[key];
       final canonical =
-          thread ??
           native ??
           (previous == null ||
                   previous.$1.source == 'herdr' && session.source != 'herdr'

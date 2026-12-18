@@ -204,6 +204,8 @@ one needs you. Turn it on under Settings → Plugins → Agents. It reads:
 - **herdr** panes, which also covers Codex, Gemini, OpenCode and the other
   agents herdr recognises (if herdr runs as administrator, start its server
   with `--allow-unelevated-clients`),
+- **Orca** chat and terminal sessions on this computer (open Orca, then enable
+  its switch; off by default),
 - **T3 Code** threads (off until you turn it on; the first time, your default
   browser opens T3's page to approve read-only access. If T3's web app asks
   you to sign in first, a pairing token from `t3 auth pairing create` works.
@@ -222,10 +224,11 @@ is working again or closed:
 | Stopped, or failed | Red, like an ended countdown |
 | Finished its turn | Plain |
 
-Each item carries the agent's logo (Claude, pi, herdr, T3 Code or Codex) and
+Each item carries an icon for the agent or its source and
 arrives expanded: its card shows the session's title and the agent's last
 message to you, and follows the session's state and message as they change.
-A herdr pane running Claude Code or pi shows as one item, that session's own.
+OneHit shows only the main Orca or T3 conversation’s status, not its known
+subagents or matching local sessions. A linked herdr pane shares its session’s card.
 New ones stand beside the strip like an ended reminder, and Narrator reads
 them out. Choose which of the four to be reminded about under the plugin's
 switches. Sink an item to quiet it, or delete it, until that session's state

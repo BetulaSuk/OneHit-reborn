@@ -30,6 +30,12 @@ void main() {
     },
     skip: !Platform.isWindows || Platform.environment['ONEHIT_LIVE_T3'] != '1',
   );
+  test('poll the local Orca runtime', () async {
+    final result = await OrcaSource().poll();
+    expect(result.issue, isNull);
+    stdout.writeln('Orca: ${result.sessions.length} sessions');
+  }, skip: Platform.environment['ONEHIT_LIVE_ORCA'] != '1');
+
   test('read live agent sessions without credentials', () async {
     final home = Directory(Platform.environment['USERPROFILE']!);
     for (final source in [ClaudeSource(home), PiSource(home), HerdrSource()]) {

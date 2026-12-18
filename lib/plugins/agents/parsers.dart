@@ -165,6 +165,7 @@ AgentSession? parsePi(
       state: state,
       title: title,
       cwd: _str(header['cwd']),
+      parentPath: _str(header['parentSession']),
       detail: detail,
       conclusion: conclusion,
       ref: AgentRef('pi', 'id', id),
@@ -223,12 +224,91 @@ AgentSession _herdrAgent(Map json) {
   );
 }
 
-AgentSession? parseT3(Object? json, {bool pending = false}) {
+List<AgentSession> parseOrca(Object? json, {List<AgentSession>? children}) {
+  final result = json is Map && json['ok'] == true ? json['result'] : null;
+  final worktrees = result is Map ? result['worktrees'] : null;
+  if (worktrees is! List) {
+    throw const FormatException('Expected Orca worktrees');
+  }
+  final sessions = <String, AgentSession>{};
+  final childIds = <String>{};
+  for (final tree in worktrees) {
+    if (tree is! Map || tree['agents'] is! List) continue;
+    void visit(Map row, {bool nested = false}) {
+      final child = nested || _str(row['parentPaneKey']).isNotEmpty;
+      final id = _str(row['orcaSessionId']);
+      final main = row['mainAgent'];
+      final state = main is Map ? main['state'] : row['state'];
+      final outcome = main is Map ? main['outcome'] : null;
+      final title = _str(row['conversationName']);
+      final session = AgentSession(
+        source: 'orca',
+        id: id,
+        cwd: _str(tree['path']),
+        agent: _str(row['agentType']),
+        title: title.isEmpty && !child ? _str(tree['displayName']) : title,
+        state: switch (state) {
+          'working' => AgentState.working,
+          'idle' => AgentState.idle,
+          'waiting' || 'blocked' || 'attention' => AgentState.waiting,
+          'done' when outcome == 'cancellation' => AgentState.stopped,
+          'done' when outcome == 'failure' => AgentState.error,
+          'done' => AgentState.done,
+          'stopped' => AgentState.stopped,
+          'error' => AgentState.error,
+          _ => AgentState.unknown,
+        },
+        conclusion: child
+            ? ''
+            : shortenAgentText(
+                plainAgentText(_str(row['lastAssistantMessage'])),
+                400,
+              ),
+      );
+      if (child) {
+        childIds.add(id);
+        children?.add(session);
+      } else if (id.isNotEmpty) {
+        sessions.putIfAbsent(id, () => session);
+      }
+      final nestedRows = row['children'];
+      if (nestedRows is List) {
+        for (final item in nestedRows.whereType<Map>()) {
+          visit(item, nested: true);
+        }
+      }
+    }
+
+    for (final row in (tree['agents'] as List).whereType<Map>()) {
+      visit(row);
+    }
+  }
+  sessions.removeWhere((id, _) => childIds.contains(id));
+  return sessions.values.toList();
+}
+
+AgentSession? parseT3(
+  Object? json, {
+  bool pending = false,
+  List<AgentSession>? children,
+}) {
+  if (json is Map && json['relationshipToParent'] == 'subagent') {
+    children?.add(
+      AgentSession(
+        source: 't3',
+        id: _str(json['threadId']),
+        agent: _str(json['providerInstanceId']),
+        title: _str(json['title']),
+        cwd: _str(json['cwd']),
+        state: AgentState.unknown,
+      ),
+    );
+    return null;
+  }
   if (json is! Map ||
       json['archived'] == true ||
       json['archivedAt'] != null ||
-      json['snoozed'] == true ||
-      json['relationshipToParent'] == 'subagent') {
+      json['snoozed'] == true) {
     return null;
   }
   final id = _str(json['threadId']);
@@ -258,6 +338,7 @@ AgentSession? parseT3(Object? json, {bool pending = false}) {
     id: id,
     agent: provider.isEmpty ? 'T3 Code' : provider,
     title: _str(json['title']),
+    cwd: _str(json['cwd']),
     state: state,
     ref: AgentRef('t3', 'id', id),
   );

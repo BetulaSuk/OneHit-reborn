@@ -9,6 +9,54 @@ String fixture(String name) =>
     File('test/agents/fixtures/$name').readAsStringSync();
 
 void main() {
+  test('Orca lists sessions with stable IDs, state and plain-text replies', () {
+    final sessions = parseOrca(
+      jsonDecode(r'''{
+      "ok": true,
+      "result": {"worktrees": [{"path":"C:/Demo","displayName":"Demo","agents": [
+        {"orcaSessionId":"chat-1","agentType":"pi","state":"waiting",
+         "mainAgent":{"state":"done","outcome":"success"},
+         "conversationName":"Build check","lastAssistantMessage":"**Checks passed.**",
+         "children":[{"orcaSessionId":"nested","state":"waiting"}]},
+        {"orcaSessionId":"nested","state":"done"},
+        {"orcaSessionId":"child","parentPaneKey":"parent","state":"error"},
+        {"orcaSessionId":"terminal-1","agentType":"codex","state":"working"},
+        {"orcaSessionId":"terminal-2","state":"waiting"},
+        {"orcaSessionId":"terminal-3","state":"unrecognized"},
+        {"state":"done"}
+      ]}]}
+    }'''),
+    );
+    expect(sessions.map((s) => s.key), [
+      'orca:chat-1',
+      'orca:terminal-1',
+      'orca:terminal-2',
+      'orca:terminal-3',
+    ]);
+    expect(sessions.map((s) => s.state), [
+      AgentState.done,
+      AgentState.working,
+      AgentState.waiting,
+      AgentState.unknown,
+    ]);
+    expect(sessions.first.cwd, 'C:/Demo');
+    expect(sessions.first.title, 'Build check');
+    expect(sessions.first.conclusion, 'Checks passed.');
+    expect(sessions[1].title, 'Demo');
+    expect(sessions[1].conclusion, isEmpty);
+  });
+
+  test('Orca distinguishes an empty agent list from an invalid reply', () {
+    expect(
+      parseOrca({
+        'ok': true,
+        'result': {'worktrees': []},
+      }),
+      isEmpty,
+    );
+    expect(() => parseOrca({'ok': false}), throwsFormatException);
+  });
+
   final claude = jsonDecode(fixture('claude.json')) as List;
   final claudeStates = [
     AgentState.working,

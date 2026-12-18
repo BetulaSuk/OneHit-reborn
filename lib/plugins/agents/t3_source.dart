@@ -240,6 +240,8 @@ class T3Source implements AgentSource {
       }
     }
     final sessions = <AgentSession>[];
+    // Keep child identities for deduplication without querying their messages.
+    final children = <AgentSession>[];
     final cursors = <Object>{};
     Object? cursor;
     var questionsDenied = false;
@@ -255,7 +257,7 @@ class T3Source implements AgentSource {
         throw const FormatException('Missing T3 thread list');
       }
       for (final thread in threads) {
-        final parsed = parseT3(thread);
+        final parsed = parseT3(thread, children: children);
         if (parsed == null) continue;
         var session = parsed;
         if (!questionsDenied &&
@@ -338,6 +340,7 @@ class T3Source implements AgentSource {
           else
             session,
       ],
+      children: children,
       issue: questionsDenied
           ? SourceIssue.questions
           : (historyIssue ?? (_historyDenied ? SourceIssue.t3History : null)),

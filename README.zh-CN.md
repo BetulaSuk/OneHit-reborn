@@ -171,6 +171,7 @@ claude mcp add onehit -- "C:\path\to\OneHit\onehit-mcp.exe"
 - 最近 12 小时内有变化的 **pi** 会话；
 - **herdr** 的各个窗格，也就覆盖了 Codex、Gemini、OpenCode 等 herdr 能识别的助手（如果 herdr
   以管理员身份运行，请用 `--allow-unelevated-clients` 启动它的 server）；
+- 本机 **Orca** 的聊天和终端会话（默认关闭；先打开 Orca，再开启此开关）；
 - **T3 Code** 的会话线程（默认关闭；第一次打开时，默认浏览器会打开 T3 的页面，请你批准只读访问。
   如果 T3 的网页端先要求登录，可以用 `t3 auth pairing create` 生成的配对令牌。访问有效期 30 天；
   要重新登录，关闭再打开 T3 Code 开关即可）。
@@ -185,9 +186,9 @@ claude mcp add onehit -- "C:\path\to\OneHit\onehit-mcp.exe"
 | 停止或出错 | 红色，像结束的倒计时 |
 | 完成了这一轮 | 无颜色 |
 
-每条信息带有对应助手的标志（Claude、pi、herdr、T3 Code 或 Codex），出现时已展开：卡片里是会话的
-标题和助手给你的最后一条消息，并随会话的状态和消息实时更新。herdr 窗格里运行的 Claude Code 或 pi
-只显示为一条，即那个会话自己的信息。
+每条信息带有助手或会话来源的图标，出现时已展开：卡片里是会话的
+标题和助手给你的最后一条消息，并随会话的状态和消息实时更新。Orca 和 T3 Code 只提醒主对话的状态，
+已识别的子代理和本机会话副本不会单独提醒。herdr 窗格与关联的本机会话共用一张卡片。
 新出现的会像结束的提醒一样停在浮窗旁边，讲述人会读出来。在插件的开关里选择要提醒哪几种。
 下沉或删除一条，就能让它安静，直到这个会话的状态再次变化。OneHit 只读取，不会替你回答、
 切换或停止任何助手。各个来源读取什么、状态如何判断，见 [`docs/plugins.md`](docs/plugins.md)（英文）。

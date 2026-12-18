@@ -32,6 +32,7 @@ class AgentSession {
     this.conclusion = '',
     this.ref,
     this.transcriptPath,
+    this.parentPath = '',
     this.lastActivity,
     this.inactiveMinutes,
   });
@@ -40,6 +41,7 @@ class AgentSession {
   final AgentState state;
   final AgentRef? ref;
   final String? transcriptPath, condition;
+  final String parentPath;
   final DateTime? lastActivity;
   final int? inactiveMinutes;
   String get key => '$source:$id';
@@ -64,6 +66,7 @@ class AgentSession {
     condition: from == null ? condition ?? this.condition : from.condition,
     ref: ref,
     transcriptPath: transcriptPath ?? this.transcriptPath,
+    parentPath: parentPath,
     lastActivity: lastActivity ?? this.lastActivity,
     inactiveMinutes: from == null
         ? inactiveMinutes ?? this.inactiveMinutes

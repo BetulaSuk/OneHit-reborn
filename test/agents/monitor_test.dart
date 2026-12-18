@@ -112,7 +112,7 @@ void main() {
   );
 
   testWidgets(
-    'native refs merge, then matching live T3 titles keep the T3 key and Claude waiting wins',
+    'T3 alone controls notifications for matched native sessions and panes',
     (tester) async {
       const ref = AgentRef('claude', 'id', 'abc');
       final claude = _Source('claude')
@@ -142,14 +142,94 @@ void main() {
       );
       monitor.configure({'claude', 'herdr', 'pi', 't3'});
       await tester.pump();
+      expect(monitor.notices((_) => true), isEmpty);
+      t3.sessions = [
+        session(
+          't3',
+          AgentState.done,
+          title: 'Project',
+          conclusion: 'Main reply',
+        ),
+      ];
+      await tester.pump(const Duration(seconds: 2));
       final merged = monitor.notices((_) => true).single;
       expect(merged.key, 't3:t3');
       expect(merged.icon, 'agents.t3');
-      expect(merged.body, 'The draft is ready. · Approve the preview');
-      expect(
-        monitor.notices((state) => state == AgentState.waiting),
-        hasLength(1),
+      expect(merged.body, 'Main reply');
+      expect(monitor.notices((s) => s == AgentState.waiting), isEmpty);
+      monitor.dispose();
+    },
+  );
+
+  testWidgets(
+    'Orca hides native copies and descendants without a startup flash',
+    (tester) async {
+      final pi = _Source('pi')
+        ..sessions = [
+          session(
+            'pi',
+            AgentState.stopped,
+            transcriptPath: 'C:/logs/main.jsonl',
+          ),
+          const AgentSession(
+            source: 'pi',
+            id: 'child',
+            agent: 'pi',
+            state: AgentState.error,
+            parentPath: 'C:/logs/main.jsonl',
+          ),
+          session('pi', AgentState.error, id: 'independent', cwd: 'C:/other'),
+        ];
+      final orca = _Source('orca')..pending = Completer<SourcePoll>();
+      final monitor = AgentMonitor([pi, orca], onChange: () {});
+      addTearDown(monitor.dispose);
+      monitor.configure({'pi', 'orca'});
+      await tester.pump();
+      expect(monitor.notices((_) => true), isEmpty);
+      orca.pending!.complete(
+        SourcePoll([
+          session(
+            'orca',
+            AgentState.waiting,
+            agent: 'pi',
+            cwd: 'c:/WORK/Demo',
+            title: 'Main',
+          ),
+        ]),
       );
+      await tester.pump();
+      expect(
+        monitor.notices((_) => true).map((n) => n.key),
+        unorderedEquals(['orca:orca', 'pi:independent']),
+      );
+      monitor.dispose();
+    },
+  );
+
+  testWidgets(
+    'T3 child titles suppress native reminders, not the main thread',
+    (tester) async {
+      final pi = _Source('pi')
+        ..sessions = [session('pi', AgentState.error, title: 'Build worker')];
+      final t3 = _Source('t3')..pending = Completer<SourcePoll>();
+      t3.pending!.complete(
+        SourcePoll(
+          [session('t3', AgentState.working, title: 'Main')],
+          children: [
+            session(
+              't3',
+              AgentState.unknown,
+              id: 'child',
+              title: 'Build worker',
+            ),
+          ],
+        ),
+      );
+      final monitor = AgentMonitor([pi, t3], onChange: () {});
+      addTearDown(monitor.dispose);
+      monitor.configure({'pi', 't3'});
+      await tester.pump();
+      expect(monitor.notices((_) => true), isEmpty);
       monitor.dispose();
     },
   );

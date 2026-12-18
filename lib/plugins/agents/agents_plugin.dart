@@ -12,7 +12,8 @@ import 't3_oauth.dart';
 import 't3_source.dart';
 
 class AgentsPlugin extends OneHitPlugin {
-  static const _sources = ['claude', 'pi', 'herdr', 't3'];
+  static const _sources = ['claude', 'pi', 'herdr', 'orca', 't3'];
+  static const _optIn = {'orca', 't3'};
   static const _states = [
     AgentState.waiting,
     AgentState.stopped,
@@ -36,6 +37,7 @@ class AgentsPlugin extends OneHitPlugin {
     'agents.claude': Icons.auto_awesome_rounded,
     'agents.pi': Icons.terminal_rounded,
     'agents.herdr': Icons.view_sidebar_rounded,
+    'agents.orca': Icons.view_quilt_rounded,
     'agents.t3': Icons.forum_rounded,
     'agents.codex': Icons.code_rounded,
   };
@@ -55,7 +57,7 @@ class AgentsPlugin extends OneHitPlugin {
       PluginSwitch(
         key: 'source.$id',
         label: () => sourceLabel(id),
-        defaultValue: id != 't3',
+        defaultValue: !_optIn.contains(id),
         note: _notes[id],
       ),
     for (final state in _states)
@@ -72,7 +74,7 @@ class AgentsPlugin extends OneHitPlugin {
     final settings = host.settings;
     final enabled = {
       for (final id in _sources)
-        if (_switch(settings, 'source.$id', id != 't3')) id,
+        if (_switch(settings, 'source.$id', !_optIn.contains(id))) id,
     };
     final watchT3 = enabled.contains('t3');
     final t3 = _t3;
@@ -115,6 +117,7 @@ class AgentsPlugin extends OneHitPlugin {
       ClaudeSource(home),
       PiSource(home),
       HerdrSource(),
+      OrcaSource(),
       t3,
     ], onChange: () => _publish(_host));
     _host = host;

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -194,6 +195,71 @@ class PiSource implements AgentSource {
     }
     _files.removeWhere((path, _) => !seen.contains(path));
     return SourcePoll(sessions);
+  }
+}
+
+class OrcaSource implements AgentSource {
+  @override
+  String get id => 'orca';
+  @override
+  Duration get interval => const Duration(seconds: 5);
+
+  @override
+  Future<SourcePoll> poll() async {
+    // On Linux bare “orca” can be the GNOME screen reader.
+    var executable = Platform.isWindows ? 'orca.exe' : 'orca-ide';
+    final localAppData = Platform.environment['LOCALAPPDATA'];
+    if (Platform.isWindows && localAppData != null) {
+      final installed = File(
+        '$localAppData/Programs/orca/resources/bin/orca.exe',
+      );
+      if (await installed.exists()) executable = installed.path;
+    }
+    try {
+      final environment = Map.of(Platform.environment)
+        ..remove('ORCA_PAIRING_CODE')
+        ..remove('ORCA_ENVIRONMENT');
+      final process = await Process.start(
+        executable,
+        [
+          'worktree',
+          'ps',
+          '--limit',
+          '1000',
+          '--environment',
+          'local',
+          '--json',
+        ],
+        environment: environment,
+        includeParentEnvironment: false,
+      );
+      final (code, output, _) =
+          await (
+            process.exitCode,
+            process.stdout
+                .transform(const Utf8Decoder(allowMalformed: true))
+                .join(),
+            process.stderr.drain<void>(),
+          ).wait.timeout(
+            const Duration(seconds: 4),
+            onTimeout: () {
+              process.kill();
+              throw TimeoutException('Orca did not respond');
+            },
+          );
+      if (code != 0) return const SourcePoll.unavailable(SourceIssue.offline);
+      final children = <AgentSession>[];
+      final sessions = parseOrca(jsonDecode(output), children: children);
+      return SourcePoll(sessions, children: children);
+    } on ProcessException catch (e) {
+      return SourcePoll.unavailable(
+        e.errorCode == 2 ? SourceIssue.missing : SourceIssue.unreadable,
+      );
+    } on TimeoutException {
+      return const SourcePoll.unavailable(SourceIssue.offline);
+    } on FormatException {
+      return const SourcePoll.unavailable(SourceIssue.unreadable);
+    }
   }
 }
 

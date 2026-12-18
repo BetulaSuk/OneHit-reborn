@@ -13,6 +13,7 @@ String sourceLabel(String id) => switch (id) {
   'claude' => 'Claude Code',
   'pi' => 'pi',
   'herdr' => 'herdr',
+  'orca' => 'Orca',
   't3' => 'T3 Code',
   _ => id,
 };
